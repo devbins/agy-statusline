@@ -2,6 +2,8 @@
 
 Zero-dependency Rust statusline renderer and Antigravity plugin for Google Antigravity CLI (`agy`).
 
+![agy-statusline](assets/banner.svg)
+
 Renders a compact two-line ANSI terminal status bar showing workspace & Git status, active model, context window usage, and **5-hour + weekly (7d) quota** progress bars with remaining percentages and reset countdowns.
 
 ## Example Output
