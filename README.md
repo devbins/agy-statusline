@@ -1,6 +1,6 @@
 # agy-statusline
 
-Zero-dependency Rust statusline renderer for Google Antigravity CLI (`agy`).
+Zero-dependency Rust statusline renderer and Antigravity plugin for Google Antigravity CLI (`agy`).
 
 Renders a compact two-line ANSI terminal status bar showing workspace & Git status, active model, context window usage, and **5-hour + weekly (7d) quota** progress bars with remaining percentages and reset countdowns.
 
@@ -23,31 +23,54 @@ Renders a compact two-line ANSI terminal status bar showing workspace & Git stat
 - **Responsive Width**: Automatically switches to a compact layout when terminal width is below 72 columns.
 - **Zero Dependencies**: Pure Rust standard library (`[dependencies]` is empty) — builds offline in seconds and executes in milliseconds.
 
-## Build
+## Installation & Setup
+
+### Option 1: Antigravity Plugin (Recommended)
+
+Install directly via `agy plugin install` (from a repository URL or local directory):
+
+```bash
+agy plugin install <repo-url-or-local-path>
+```
+
+Then inside an `agy` session, run the bundled setup skill to build the release binary and configure `~/.gemini/antigravity-cli/settings.json` automatically:
+
+```text
+/agy-statusline-setup
+```
+
+Optional setup flags you can pass when invoking `/agy-statusline-setup` or running `./skills/agy-statusline-setup/scripts/setup.sh`:
+- `--all-quotas`: display all active quota buckets
+- `--show-cost`: display estimated session USD cost on Line 1
+- `--stack-with-default`: render below the default statusline
+- `--bar-width <N>`: override progress bar width
+- `--uninstall`: cleanly remove `statusLine` from `settings.json`
+
+Restart `agy` (or run `/statusline on`) after setup for changes to take effect.
+
+### Option 2: `cargo install` + `/statusline`
+
+Install the binary onto `PATH`:
+
+```bash
+cargo install --path .
+```
+
+Then enable it inside an `agy` session without specifying a path:
+
+```text
+/statusline agy-statusline
+```
+
+### Option 3: Manual Build & `settings.json`
 
 ```bash
 cargo build --release --target-dir target
 ```
 
-The compiled binary will be at:
+The compiled binary will be at `./target/release/agy-statusline`.
 
-```text
-./target/release/agy-statusline
-```
-
-## Enable in Antigravity CLI (`agy`)
-
-### Option 1: TUI Slash Command
-
-Inside an active `agy` session, run:
-
-```text
-/statusline /path/to/agy-statusline/target/release/agy-statusline
-```
-
-### Option 2: `settings.json`
-
-Add the `statusLine` block (note camelCase `statusLine`) to `~/.gemini/antigravity-cli/settings.json`:
+Enable via `/statusline /path/to/agy-statusline/target/release/agy-statusline`, or add the `statusLine` block (camelCase) to `~/.gemini/antigravity-cli/settings.json`:
 
 ```json
 {
