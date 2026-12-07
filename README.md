@@ -11,13 +11,13 @@ Renders a compact two-line ANSI terminal status bar showing workspace & Git stat
 ```text
 ╭──────────────────────────────────────────────────────────────────╮
 │  ~/projects/my-app (main*)  │  Gemini 4 Neon · high  │  Ctx 25%  │
-│  5h ▮▮▮▮▮▮▮▮▯▯ 85% ↻3h24m  │  7d ▮▮▮▮▯▯▯▯▯▯ 42% ↻5d12h           │
+│  5h ▮▮▮▮▮▮▮▮▯▯  85% · 3h24m  │  7d ▮▮▮▮▯▯▯▯▯▯  42% · 5d12h       │
 ╰──────────────────────────────────────────────────────────────────╯
 ```
 
 ## Features
 
-- **5-hour & Weekly Quota Tracking**: Displays progress bars, remaining percentages, and reset countdowns (`↻3h24m`, `↻5d12h`) parsed from `quota` maps or `buckets` arrays.
+- **5-hour & Weekly Quota Tracking**: Displays progress bars, remaining percentages, and reset countdowns (`· 3h24m`, `· 5d12h`) parsed from `quota` maps or `buckets` arrays.
 - **Model-Aware Quota Selection**:
   - Gemini models show `5h` (`gemini-5h`) and `7d` (`gemini-weekly`).
   - Argon models additionally show `Argon 7d` (`gemini-argon-wtu-weekly`) when present.

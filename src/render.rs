@@ -52,7 +52,7 @@ pub fn render_statusline(
         .clamp(1, 40);
 
     let line1 = render_line1(payload, git, config, narrow, sep);
-    let line2 = render_line2(payload, config, bar_width, sep);
+    let line2 = render_line2(payload, config, bar_width, narrow, sep);
 
     let w1 = visible_width(&line1);
     let w2 = visible_width(&line2);
@@ -117,8 +117,8 @@ fn render_line1(
     let mut model_part = paint(model_name, Tone::ModelBlue, config.color);
     if let Some(effort) = payload.model_effort.as_deref() {
         if !contains_effort_tag(model_name, effort) {
-            let suffix = format!(" · {effort}");
-            model_part.push_str(&paint(&suffix, Tone::Muted, config.color));
+            model_part.push_str(&paint(" · ", Tone::Divider, config.color));
+            model_part.push_str(&paint(effort, Tone::Muted, config.color));
         }
     }
     parts.push(model_part);
@@ -160,29 +160,42 @@ fn render_line2(
     payload: &StatusPayload,
     config: &RenderConfig,
     bar_width: usize,
+    narrow: bool,
     sep: &str,
 ) -> String {
     let quotas = select_quotas(payload, config.all_quotas);
     let rendered: Vec<String> = quotas
         .iter()
-        .map(|dq| render_quota_item(dq, config, bar_width))
+        .map(|dq| render_quota_item(dq, config, bar_width, narrow))
         .collect();
     let sep_styled = paint(sep, Tone::Divider, config.color);
     rendered.join(&sep_styled)
 }
 
-fn render_quota_item(dq: &DisplayQuota, config: &RenderConfig, bar_width: usize) -> String {
+fn render_quota_item(
+    dq: &DisplayQuota,
+    config: &RenderConfig,
+    bar_width: usize,
+    narrow: bool,
+) -> String {
     let empty_glyph = if config.color { "▮" } else { "▯" };
+    let val_gap = if narrow { " " } else { "  " };
 
     let Some(bucket) = dq.bucket.as_ref() else {
         let label = paint(&dq.label, Tone::MutedBold, config.color);
         let track = paint(&empty_glyph.repeat(bar_width), Tone::BarTrack, config.color);
-        let dash = paint(" --", Tone::Muted, config.color);
+        let dash = paint(&format!("{val_gap}--"), Tone::Muted, config.color);
         return format!("{label} {track}{dash}");
     };
 
-    let reset_suffix = resolve_reset_seconds(bucket, config.now_unix)
-        .map(|s| format!(" ↻{}", format_duration(s)))
+    let reset_part = resolve_reset_seconds(bucket, config.now_unix)
+        .map(|s| {
+            format!(
+                "{}{}",
+                paint(" · ", Tone::Divider, config.color),
+                paint(&format_duration(s), Tone::Muted, config.color)
+            )
+        })
         .unwrap_or_default();
 
     if let Some(frac) = bucket.remaining_fraction {
@@ -214,9 +227,8 @@ fn render_quota_item(dq: &DisplayQuota, config: &RenderConfig, bar_width: usize)
         } else {
             String::new()
         };
-        let pct_str = paint(&format!(" {pct}%"), pct_tone, config.color);
-        let reset = paint(&reset_suffix, Tone::Muted, config.color);
-        format!("{label} {filled_str}{empty_str}{pct_str}{reset}")
+        let pct_str = paint(&format!("{val_gap}{pct}%"), pct_tone, config.color);
+        format!("{label} {filled_str}{empty_str}{pct_str}{reset_part}")
     } else if let Some(amount) = bucket.remaining_amount {
         let amt_str = if amount.fract().abs() < 1e-6 {
             format!("{}", amount.round() as i64)
@@ -225,14 +237,12 @@ fn render_quota_item(dq: &DisplayQuota, config: &RenderConfig, bar_width: usize)
         };
         let label = paint(&dq.label, Tone::LabelBold, config.color);
         let val = paint(&amt_str, Tone::Normal, config.color);
-        let reset = paint(&reset_suffix, Tone::Muted, config.color);
-        format!("{label} {val}{reset}")
+        format!("{label} {val}{reset_part}")
     } else {
         let label = paint(&dq.label, Tone::MutedBold, config.color);
         let track = paint(&empty_glyph.repeat(bar_width), Tone::BarTrack, config.color);
-        let dash = paint(" --", Tone::Muted, config.color);
-        let reset = paint(&reset_suffix, Tone::Muted, config.color);
-        format!("{label} {track}{dash}{reset}")
+        let dash = paint(&format!("{val_gap}--"), Tone::Muted, config.color);
+        format!("{label} {track}{dash}{reset_part}")
     }
 }
 
@@ -423,7 +433,7 @@ mod tests {
         assert!(lines.iter().all(|l| visible_width(l) == w0));
         assert!(lines[0].starts_with('╭') && lines[0].ends_with('╮'));
         assert!(lines[1].contains(".../demo/agy-statusline (main*)  │  Gemini 4 Neon · high  │  Ctx 25%  │  $0.03"));
-        assert!(lines[2].contains("5h ▮▮▮▮▮▮▮▮▯▯ 85% ↻3h24m  │  7d ▮▮▮▮▯▯▯▯▯▯ 42% ↻5d12h"));
+        assert!(lines[2].contains("5h ▮▮▮▮▮▮▮▮▯▯  85% · 3h24m  │  7d ▮▮▮▮▯▯▯▯▯▯  42% · 5d12h"));
         assert!(lines[3].starts_with('╰') && lines[3].ends_with('╯'));
     }
 
@@ -466,7 +476,7 @@ mod tests {
         );
         assert_eq!(
             lines[1],
-            "5h ▮▮▮▮▮▮▮▮▯▯ 85% ↻3h24m  │  7d ▮▮▮▮▯▯▯▯▯▯ 42% ↻5d12h"
+            "5h ▮▮▮▮▮▮▮▮▯▯  85% · 3h24m  │  7d ▮▮▮▮▯▯▯▯▯▯  42% · 5d12h"
         );
     }
 
@@ -510,13 +520,14 @@ mod tests {
         assert!(out.contains("\x1b[38;2;51;65;85m╭"));
         // Red context #F87171
         assert!(out.contains("\x1b[38;2;248;113;113mCtx 85%\x1b[0m"));
-        // Red filled bar #EF4444 + separate empty track #334155 + bold pct #F87171
+        // Red filled bar #EF4444 + separate empty track #334155 + bold pct #F87171 + divider dot + muted duration
         assert!(out.contains("\x1b[38;2;239;68;68m▮\x1b[0m"));
         assert!(out.contains("\x1b[38;2;51;65;85m▮▮▮▮▮▮▮▮▮\x1b[0m"));
-        assert!(out.contains("\x1b[1;38;2;248;113;113m 15%\x1b[0m"));
+        assert!(out.contains("\x1b[1;38;2;248;113;113m  15%\x1b[0m"));
+        assert!(out.contains("\x1b[38;2;71;85;105m · \x1b[0m\x1b[38;2;148;163;184m3h24m\x1b[0m"));
         // Amber filled bar #F59E0B + bold pct #FBBF24
         assert!(out.contains("\x1b[38;2;245;158;11m▮▮▮\x1b[0m"));
-        assert!(out.contains("\x1b[1;38;2;251;191;36m 35%\x1b[0m"));
+        assert!(out.contains("\x1b[1;38;2;251;191;36m  35%\x1b[0m"));
     }
 
     #[test]
@@ -535,7 +546,7 @@ mod tests {
         let lines: Vec<&str> = out.lines().collect();
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0], "agy-statusline │ Gemini 4 Neon · high │ Ctx 25%");
-        assert_eq!(lines[1], "5h ▮▮▮▮▮▯ 85% ↻3h24m │ 7d ▮▮▯▯▯▯ 42% ↻5d12h");
+        assert_eq!(lines[1], "5h ▮▮▮▮▮▯ 85% · 3h24m │ 7d ▮▮▯▯▯▯ 42% · 5d12h");
     }
 
     #[test]
@@ -553,6 +564,6 @@ mod tests {
         let lines: Vec<&str> = out.lines().collect();
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0], "~  │  No Model  │  Ctx --");
-        assert_eq!(lines[1], "5h ▯▯▯▯▯▯▯▯▯▯ --  │  7d ▯▯▯▯▯▯▯▯▯▯ --");
+        assert_eq!(lines[1], "5h ▯▯▯▯▯▯▯▯▯▯  --  │  7d ▯▯▯▯▯▯▯▯▯▯  --");
     }
 }

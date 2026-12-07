@@ -89,17 +89,18 @@
     <rect x="144" y="0" width="14" height="16" rx="3" fill="#1E293B"/>
     <rect x="162" y="0" width="14" height="16" rx="3" fill="#1E293B"/>
   </g>
-  <text x="364" y="454" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="17">
+  <text x="368" y="454" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="17">
     <tspan fill="#34D399" font-weight="700">85%</tspan>
-    <tspan fill="#94A3B8"> ↻3h24m</tspan>
+    <tspan fill="#475569"> · </tspan>
+    <tspan fill="#94A3B8">3h24m</tspan>
   </text>
 
   <!-- Divider -->
-  <text x="498" y="454" fill="#475569" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="17">│</text>
+  <text x="508" y="454" fill="#475569" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="17">│</text>
 
   <!-- Line 2: 7d Weekly Quota -->
-  <text x="532" y="454" fill="#F8FAFC" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="17" font-weight="700">7d</text>
-  <g transform="translate(566, 440)">
+  <text x="542" y="454" fill="#F8FAFC" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="17" font-weight="700">7d</text>
+  <g transform="translate(576, 440)">
     <rect x="0" y="0" width="14" height="16" rx="3" fill="#F59E0B"/>
     <rect x="18" y="0" width="14" height="16" rx="3" fill="#F59E0B"/>
     <rect x="36" y="0" width="14" height="16" rx="3" fill="#F59E0B"/>
@@ -111,8 +112,9 @@
     <rect x="144" y="0" width="14" height="16" rx="3" fill="#1E293B"/>
     <rect x="162" y="0" width="14" height="16" rx="3" fill="#1E293B"/>
   </g>
-  <text x="756" y="454" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="17">
+  <text x="770" y="454" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="17">
     <tspan fill="#FBBF24" font-weight="700">42%</tspan>
-    <tspan fill="#94A3B8"> ↻5d12h</tspan>
+    <tspan fill="#475569"> · </tspan>
+    <tspan fill="#94A3B8">5d12h</tspan>
   </text>
 </svg>
