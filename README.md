@@ -31,11 +31,13 @@ Renders a compact two-line ANSI terminal status bar showing workspace & Git stat
 
 ### Option 1: Antigravity Plugin (Recommended)
 
-Install directly via `agy plugin install` (from a repository URL or local directory):
+Install directly via `agy plugin install`:
 
 ```bash
-agy plugin install <repo-url-or-local-path>
+agy plugin install https://github.com/devbins/agy-statusline.git
 ```
+
+*(You can also install from a local clone with `agy plugin install /path/to/agy-statusline`.)*
 
 Then inside an `agy` session, run the bundled setup skill to build the release binary and configure `~/.gemini/antigravity-cli/settings.json` automatically:
 
@@ -58,8 +60,10 @@ Restart `agy` (or run `/statusline on`) after setup for changes to take effect.
 Install the binary onto `PATH`:
 
 ```bash
-cargo install --path .
+cargo install --git https://github.com/devbins/agy-statusline.git
 ```
+
+*(Or from a local clone: `cargo install --path .`)*
 
 Then enable it inside an `agy` session without specifying a path:
 
@@ -70,6 +74,8 @@ Then enable it inside an `agy` session without specifying a path:
 ### Option 3: Manual Build & `settings.json`
 
 ```bash
+git clone https://github.com/devbins/agy-statusline.git
+cd agy-statusline
 cargo build --release --target-dir target
 ```
 
