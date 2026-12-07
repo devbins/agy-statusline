@@ -15,6 +15,7 @@ struct CliOptions {
     no_color: bool,
     all_quotas: bool,
     show_cost: bool,
+    no_box: bool,
     bar_width: Option<usize>,
     show_help: bool,
     show_version: bool,
@@ -28,6 +29,7 @@ impl CliOptions {
                 .unwrap_or(false),
             all_quotas: false,
             show_cost: false,
+            no_box: false,
             bar_width: None,
             show_help: false,
             show_version: false,
@@ -39,6 +41,7 @@ impl CliOptions {
                 "--no-color" => opts.no_color = true,
                 "--all-quotas" => opts.all_quotas = true,
                 "--show-cost" => opts.show_cost = true,
+                "--no-box" => opts.no_box = true,
                 "-h" | "--help" => opts.show_help = true,
                 "-V" | "--version" => opts.show_version = true,
                 "--bar-width" => {
@@ -82,6 +85,7 @@ fn print_help() {
          OPTIONS:\n  \
            --all-quotas       Show all non-disabled quota buckets instead of model-filtered buckets\n  \
            --show-cost        Show estimated session USD cost on line 1\n  \
+           --no-box           Disable the rounded dock box border (plain two-line output)\n  \
            --no-color         Disable ANSI colors (also honors NO_COLOR env var)\n  \
            --bar-width <N>    Override progress bar width in characters\n  \
            -h, --help         Print help information\n  \
@@ -115,12 +119,20 @@ fn main() {
         }
     };
 
-    let git_info = payload.cwd.as_deref().and_then(git::detect_git_info);
+    let git_info = payload
+        .vcs_branch
+        .as_ref()
+        .map(|branch| git::GitInfo {
+            branch: branch.clone(),
+            dirty: payload.vcs_dirty,
+        })
+        .or_else(|| payload.cwd.as_deref().and_then(git::detect_git_info));
 
     let config = RenderConfig {
         color: !opts.no_color,
         all_quotas: opts.all_quotas,
         show_cost: opts.show_cost,
+        no_box: opts.no_box,
         bar_width: opts.bar_width,
         now_unix: current_unix_seconds(),
     };

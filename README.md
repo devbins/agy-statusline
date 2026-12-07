@@ -9,8 +9,10 @@ Renders a compact two-line ANSI terminal status bar showing workspace & Git stat
 ## Example Output
 
 ```text
-~/projects/my-app (main*)  │  Gemini 4 Neon · high  │  Ctx 25%
-5h ████████░░ 85% ↻3h24m  │  7d ████░░░░░░ 42% ↻5d12h
+╭──────────────────────────────────────────────────────────────────╮
+│  ~/projects/my-app (main*)  │  Gemini 4 Neon · high  │  Ctx 25%  │
+│  5h ▮▮▮▮▮▮▮▮▯▯ 85% ↻3h24m  │  7d ▮▮▮▮▯▯▯▯▯▯ 42% ↻5d12h           │
+╰──────────────────────────────────────────────────────────────────╯
 ```
 
 ## Features
@@ -44,6 +46,7 @@ Then inside an `agy` session, run the bundled setup skill to build the release b
 Optional setup flags you can pass when invoking `/agy-statusline-setup` or running `./skills/agy-statusline-setup/scripts/setup.sh`:
 - `--all-quotas`: display all active quota buckets
 - `--show-cost`: display estimated session USD cost on Line 1
+- `--no-box`: disable the rounded dock box border (plain two-line output)
 - `--stack-with-default`: render below the default statusline
 - `--bar-width <N>`: override progress bar width
 - `--uninstall`: cleanly remove `statusLine` from `settings.json`
@@ -92,6 +95,7 @@ Enable via `/statusline /path/to/agy-statusline/target/release/agy-statusline`, 
 | --- | --- |
 | `--all-quotas` | Show all non-disabled quota buckets instead of model-filtered buckets |
 | `--show-cost` | Show estimated session USD cost (`$0.03`) on Line 1 |
+| `--no-box` | Disable the rounded dock box border (plain two-line output) |
 | `--no-color` | Disable ANSI colors (also honors `NO_COLOR` environment variable) |
 | `--bar-width <N>` | Override progress bar width in characters |
 | `-h`, `--help` | Print help information |

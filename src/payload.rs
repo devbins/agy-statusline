@@ -21,6 +21,8 @@ pub struct StatusPayload {
     pub context_used_pct: Option<f64>,
     pub context_window_size: Option<u64>,
     pub cost_total_usd: Option<f64>,
+    pub vcs_branch: Option<String>,
+    pub vcs_dirty: bool,
     pub quotas: Vec<QuotaBucket>,
 }
 
@@ -106,6 +108,14 @@ impl StatusPayload {
             .and_then(|c| c.get("total_usd"))
             .and_then(|v| v.as_f64())
             .filter(|&c| c >= 0.0);
+
+        if let Some(vcs) = root.get("vcs") {
+            payload.vcs_branch = non_empty_str(vcs.get("branch").and_then(|v| v.as_str()));
+            payload.vcs_dirty = vcs
+                .get("dirty")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+        }
 
         payload.quotas = parse_quotas(root);
         payload
@@ -284,6 +294,20 @@ mod tests {
         assert!((payload.context_used_pct.unwrap() - 40.0).abs() < 1e-6);
         assert_eq!(payload.quotas.len(), 1);
         assert_eq!(payload.quotas[0].remaining_fraction, Some(1.0));
+    }
+
+    #[test]
+    fn parses_vcs_branch_and_dirty_flag() {
+        let raw = r#"{
+            "vcs": {
+                "type": "git",
+                "branch": "feat/statusline",
+                "dirty": true
+            }
+        }"#;
+        let payload = StatusPayload::from_json(&parse(raw).unwrap());
+        assert_eq!(payload.vcs_branch.as_deref(), Some("feat/statusline"));
+        assert!(payload.vcs_dirty);
     }
 
     #[test]

@@ -6,6 +6,7 @@ SETTINGS_FILE="${HOME}/.gemini/antigravity-cli/settings.json"
 
 ALL_QUOTAS=0
 SHOW_COST=0
+NO_BOX_FLAG=0
 NO_COLOR_FLAG=0
 BAR_WIDTH=""
 STACK_WITH_DEFAULT=0
@@ -22,6 +23,7 @@ Build and configure agy-statusline in Google Antigravity CLI settings.
 Options:
   --all-quotas          Include --all-quotas in the configured statusLine command
   --show-cost           Include --show-cost in the configured statusLine command
+  --no-box              Include --no-box in the configured statusLine command
   --no-color            Include --no-color in the configured statusLine command
   --bar-width <N>       Include --bar-width <N> in the configured statusLine command
   --stack-with-default  Set stack_with_default=true (default: false)
@@ -41,6 +43,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --show-cost)
       SHOW_COST=1
+      shift
+      ;;
+    --no-box)
+      NO_BOX_FLAG=1
       shift
       ;;
     --no-color)
@@ -109,6 +115,7 @@ build_command_string() {
   fi
   [[ "$ALL_QUOTAS" -eq 1 ]] && cmd="${cmd} --all-quotas"
   [[ "$SHOW_COST" -eq 1 ]] && cmd="${cmd} --show-cost"
+  [[ "$NO_BOX_FLAG" -eq 1 ]] && cmd="${cmd} --no-box"
   [[ "$NO_COLOR_FLAG" -eq 1 ]] && cmd="${cmd} --no-color"
   [[ -n "$BAR_WIDTH" ]] && cmd="${cmd} --bar-width ${BAR_WIDTH}"
   printf '%s' "$cmd"
@@ -268,6 +275,7 @@ if [[ -x "$BIN_PATH" ]]; then
   preview_args=(--no-color)
   [[ "$ALL_QUOTAS" -eq 1 ]] && preview_args+=(--all-quotas)
   [[ "$SHOW_COST" -eq 1 ]] && preview_args+=(--show-cost)
+  [[ "$NO_BOX_FLAG" -eq 1 ]] && preview_args+=(--no-box)
   [[ -n "$BAR_WIDTH" ]] && preview_args+=(--bar-width "$BAR_WIDTH")
   echo "Preview:"
   printf '%s\n' "{\"workspace\":{\"current_dir\":\"${PLUGIN_ROOT}\"},\"model\":{\"id\":\"Gemini 4 Neon (High)\",\"display_name\":\"Gemini 4 Neon\",\"effort\":\"high\"},\"context_window\":{\"used_percentage\":24.5,\"context_window_size\":1048576},\"cost\":{\"total_usd\":0.03},\"quota\":{\"gemini-5h\":{\"remaining_fraction\":0.85,\"reset_in_seconds\":12240},\"gemini-weekly\":{\"remaining_fraction\":0.42,\"reset_in_seconds\":475200}}}" \

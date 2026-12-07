@@ -20,6 +20,7 @@ Use [setup.sh](./scripts/setup.sh) inside this skill directory to build the rele
 2. **Optional flags** (pass any combination to customize the rendered statusline):
    - `--all-quotas`: show all non-disabled quota buckets instead of model-filtered buckets.
    - `--show-cost`: show estimated session USD cost on Line 1.
+   - `--no-box`: disable the rounded dock box border (render plain two-line output).
    - `--no-color`: disable ANSI colors.
    - `--bar-width <N>`: override progress bar character width.
    - `--stack-with-default`: render below the built-in statusline (`stack_with_default: true`).

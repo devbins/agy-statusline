@@ -10,6 +10,7 @@ pub struct RenderConfig {
     pub color: bool,
     pub all_quotas: bool,
     pub show_cost: bool,
+    pub no_box: bool,
     pub bar_width: Option<usize>,
     pub now_unix: i64,
 }
@@ -17,14 +18,24 @@ pub struct RenderConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tone {
     Normal,
-    Dim,
-    Bold,
-    Cyan,
-    Magenta,
-    Blue,
-    Green,
-    Yellow,
-    Red,
+    Border,      // #334155
+    PathCyan,    // #38BDF8
+    BranchPurp,  // #C084FC
+    Divider,     // #475569
+    ModelBlue,   // #60A5FA
+    Muted,       // #94A3B8
+    MutedBold,   // bold #94A3B8
+    LabelBold,   // bold #F8FAFC
+    BarGreen,    // #22C55E
+    BarAmber,    // #F59E0B
+    BarRed,      // #EF4444
+    BarTrack,    // #334155
+    PctGreen,    // #34D399
+    PctGreenB,   // bold #34D399
+    PctAmber,    // #FBBF24
+    PctAmberB,   // bold #FBBF24
+    PctRed,      // #F87171
+    PctRedB,     // bold #F87171
 }
 
 pub fn render_statusline(
@@ -42,7 +53,25 @@ pub fn render_statusline(
 
     let line1 = render_line1(payload, git, config, narrow, sep);
     let line2 = render_line2(payload, config, bar_width, sep);
-    format!("{line1}\n{line2}")
+
+    let w1 = visible_width(&line1);
+    let w2 = visible_width(&line2);
+    let content_w = w1.max(w2);
+
+    if !config.no_box && content_w + 6 <= width {
+        let inner_w = content_w + 4;
+        let horizontal = "─".repeat(inner_w);
+        let top = paint(&format!("╭{horizontal}╮"), Tone::Border, config.color);
+        let bottom = paint(&format!("╰{horizontal}╯"), Tone::Border, config.color);
+        let border_v = paint("│", Tone::Border, config.color);
+        let pad1 = " ".repeat(content_w - w1 + 2);
+        let pad2 = " ".repeat(content_w - w2 + 2);
+        format!(
+            "{top}\n{border_v}  {line1}{pad1}{border_v}\n{border_v}  {line2}{pad2}{border_v}\n{bottom}"
+        )
+    } else {
+        format!("{line1}\n{line2}")
+    }
 }
 
 fn effective_width(payload: &StatusPayload) -> usize {
@@ -71,11 +100,11 @@ fn render_line1(
     // Directory + optional Git branch
     let home = env::var("HOME").ok();
     let dir_str = format_dir(payload.cwd.as_deref(), home.as_deref(), narrow);
-    let mut loc = paint(&dir_str, Tone::Cyan, config.color);
+    let mut loc = paint(&dir_str, Tone::PathCyan, config.color);
     if let Some(g) = git {
         let dirty_mark = if g.dirty { "*" } else { "" };
         let git_text = format!(" ({}{})", g.branch, dirty_mark);
-        loc.push_str(&paint(&git_text, Tone::Magenta, config.color));
+        loc.push_str(&paint(&git_text, Tone::BranchPurp, config.color));
     }
     parts.push(loc);
 
@@ -85,11 +114,11 @@ fn render_line1(
         .as_deref()
         .or(payload.model_id.as_deref())
         .unwrap_or("No Model");
-    let mut model_part = paint(model_name, Tone::Blue, config.color);
+    let mut model_part = paint(model_name, Tone::ModelBlue, config.color);
     if let Some(effort) = payload.model_effort.as_deref() {
         if !contains_effort_tag(model_name, effort) {
             let suffix = format!(" · {effort}");
-            model_part.push_str(&paint(&suffix, Tone::Dim, config.color));
+            model_part.push_str(&paint(&suffix, Tone::Muted, config.color));
         }
     }
     parts.push(model_part);
@@ -99,15 +128,15 @@ fn render_line1(
         Some(pct) => {
             let rounded = pct.round() as u64;
             let tone = if pct >= 80.0 {
-                Tone::Red
+                Tone::PctRed
             } else if pct >= 60.0 {
-                Tone::Yellow
+                Tone::PctAmber
             } else {
-                Tone::Green
+                Tone::PctGreen
             };
             paint(&format!("Ctx {rounded}%"), tone, config.color)
         }
-        None => paint("Ctx --", Tone::Dim, config.color),
+        None => paint("Ctx --", Tone::Muted, config.color),
     };
     parts.push(ctx_part);
 
@@ -119,11 +148,11 @@ fn render_line1(
             } else {
                 format!("${usd:.2}")
             };
-            parts.push(paint(&cost_str, Tone::Dim, config.color));
+            parts.push(paint(&cost_str, Tone::Muted, config.color));
         }
     }
 
-    let sep_styled = paint(sep, Tone::Dim, config.color);
+    let sep_styled = paint(sep, Tone::Divider, config.color);
     parts.join(&sep_styled)
 }
 
@@ -138,18 +167,18 @@ fn render_line2(
         .iter()
         .map(|dq| render_quota_item(dq, config, bar_width))
         .collect();
-    let sep_styled = paint(sep, Tone::Dim, config.color);
+    let sep_styled = paint(sep, Tone::Divider, config.color);
     rendered.join(&sep_styled)
 }
 
 fn render_quota_item(dq: &DisplayQuota, config: &RenderConfig, bar_width: usize) -> String {
+    let empty_glyph = if config.color { "▮" } else { "▯" };
+
     let Some(bucket) = dq.bucket.as_ref() else {
-        let empty_bar = "░".repeat(bar_width);
-        return paint(
-            &format!("{} {} --", dq.label, empty_bar),
-            Tone::Dim,
-            config.color,
-        );
+        let label = paint(&dq.label, Tone::MutedBold, config.color);
+        let track = paint(&empty_glyph.repeat(bar_width), Tone::BarTrack, config.color);
+        let dash = paint(" --", Tone::Muted, config.color);
+        return format!("{label} {track}{dash}");
     };
 
     let reset_suffix = resolve_reset_seconds(bucket, config.now_unix)
@@ -165,35 +194,101 @@ fn render_quota_item(dq: &DisplayQuota, config: &RenderConfig, bar_width: usize)
             ((clamped * bar_width as f64).floor() as usize).min(bar_width)
         };
         let empty = bar_width - filled;
-        let bar = format!("{}{}", "█".repeat(filled), "░".repeat(empty));
 
-        let tone = if clamped < 0.20 {
-            Tone::Red
+        let (bar_tone, pct_tone) = if clamped < 0.20 {
+            (Tone::BarRed, Tone::PctRedB)
         } else if clamped < 0.50 {
-            Tone::Yellow
+            (Tone::BarAmber, Tone::PctAmberB)
         } else {
-            Tone::Green
+            (Tone::BarGreen, Tone::PctGreenB)
         };
 
-        let label = paint(&dq.label, Tone::Bold, config.color);
-        let meter = paint(&format!("{bar} {pct}%"), tone, config.color);
-        let reset = paint(&reset_suffix, Tone::Dim, config.color);
-        format!("{label} {meter}{reset}")
+        let label = paint(&dq.label, Tone::LabelBold, config.color);
+        let filled_str = if filled > 0 {
+            paint(&"▮".repeat(filled), bar_tone, config.color)
+        } else {
+            String::new()
+        };
+        let empty_str = if empty > 0 {
+            paint(&empty_glyph.repeat(empty), Tone::BarTrack, config.color)
+        } else {
+            String::new()
+        };
+        let pct_str = paint(&format!(" {pct}%"), pct_tone, config.color);
+        let reset = paint(&reset_suffix, Tone::Muted, config.color);
+        format!("{label} {filled_str}{empty_str}{pct_str}{reset}")
     } else if let Some(amount) = bucket.remaining_amount {
-        let amt_str = if (amount.fract()).abs() < 1e-6 {
+        let amt_str = if amount.fract().abs() < 1e-6 {
             format!("{}", amount.round() as i64)
         } else {
             format!("{amount:.1}")
         };
-        let label = paint(&dq.label, Tone::Bold, config.color);
+        let label = paint(&dq.label, Tone::LabelBold, config.color);
         let val = paint(&amt_str, Tone::Normal, config.color);
-        let reset = paint(&reset_suffix, Tone::Dim, config.color);
+        let reset = paint(&reset_suffix, Tone::Muted, config.color);
         format!("{label} {val}{reset}")
     } else {
-        let empty_bar = "░".repeat(bar_width);
-        let label_bar = paint(&format!("{} {} --", dq.label, empty_bar), Tone::Dim, config.color);
-        let reset = paint(&reset_suffix, Tone::Dim, config.color);
-        format!("{label_bar}{reset}")
+        let label = paint(&dq.label, Tone::MutedBold, config.color);
+        let track = paint(&empty_glyph.repeat(bar_width), Tone::BarTrack, config.color);
+        let dash = paint(" --", Tone::Muted, config.color);
+        let reset = paint(&reset_suffix, Tone::Muted, config.color);
+        format!("{label} {track}{dash}{reset}")
+    }
+}
+
+pub fn visible_width(s: &str) -> usize {
+    let mut width = 0usize;
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for seq_ch in chars.by_ref() {
+                    if ('\x40'..='\x7e').contains(&seq_ch) {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        width += char_display_width(c);
+    }
+    width
+}
+
+fn char_display_width(c: char) -> usize {
+    let cp = c as u32;
+    if cp < 0x20 || (0x7F..=0x9F).contains(&cp) {
+        return 0;
+    }
+    if matches!(
+        cp,
+        0x0300..=0x036F
+            | 0x200B..=0x200D
+            | 0xFE00..=0xFE0F
+    ) {
+        return 0;
+    }
+    if matches!(
+        cp,
+        0x1100..=0x115F
+            | 0x2E80..=0x303E
+            | 0x3040..=0x33FF
+            | 0x3400..=0x4DBF
+            | 0x4E00..=0x9FFF
+            | 0xA960..=0xA97F
+            | 0xAC00..=0xD7AF
+            | 0xF900..=0xFAFF
+            | 0xFE10..=0xFE1F
+            | 0xFE30..=0xFE6F
+            | 0xFF01..=0xFF60
+            | 0xFFE0..=0xFFE6
+            | 0x1F300..=0x1FAFF
+            | 0x20000..=0x3FFFF
+    ) {
+        2
+    } else {
+        1
     }
 }
 
@@ -247,14 +342,24 @@ fn paint(text: &str, tone: Tone, color: bool) -> String {
     }
     let code = match tone {
         Tone::Normal => return text.to_string(),
-        Tone::Bold => "1",
-        Tone::Dim => "2",
-        Tone::Red => "31",
-        Tone::Green => "32",
-        Tone::Yellow => "33",
-        Tone::Blue => "34",
-        Tone::Magenta => "35",
-        Tone::Cyan => "36",
+        Tone::Border => "38;2;51;65;85",
+        Tone::PathCyan => "38;2;56;189;248",
+        Tone::BranchPurp => "38;2;192;132;252",
+        Tone::Divider => "38;2;71;85;105",
+        Tone::ModelBlue => "38;2;96;165;250",
+        Tone::Muted => "38;2;148;163;184",
+        Tone::MutedBold => "1;38;2;148;163;184",
+        Tone::LabelBold => "1;38;2;248;250;252",
+        Tone::BarGreen => "38;2;34;197;94",
+        Tone::BarAmber => "38;2;245;158;11",
+        Tone::BarRed => "38;2;239;68;68",
+        Tone::BarTrack => "38;2;51;65;85",
+        Tone::PctGreen => "38;2;52;211;153",
+        Tone::PctGreenB => "1;38;2;52;211;153",
+        Tone::PctAmber => "38;2;251;191;36",
+        Tone::PctAmberB => "1;38;2;251;191;36",
+        Tone::PctRed => "38;2;248;113;113",
+        Tone::PctRedB => "1;38;2;248;113;113",
     };
     format!("\x1b[{code}m{text}\x1b[0m")
 }
@@ -274,6 +379,8 @@ mod tests {
             context_used_pct: Some(24.5),
             context_window_size: Some(1_048_576),
             cost_total_usd: Some(0.0342),
+            vcs_branch: None,
+            vcs_dirty: false,
             quotas: vec![
                 QuotaBucket {
                     id: "gemini-5h".into(),
@@ -292,7 +399,7 @@ mod tests {
     }
 
     #[test]
-    fn renders_two_lines_without_color() {
+    fn renders_rounded_four_line_box_without_color() {
         let p = sample_payload();
         let git = GitInfo {
             branch: "main".into(),
@@ -302,6 +409,7 @@ mod tests {
             color: false,
             all_quotas: false,
             show_cost: true,
+            no_box: false,
             bar_width: None,
             now_unix: 0,
         };
@@ -309,14 +417,56 @@ mod tests {
         let out = render_statusline(&p, Some(&git), &cfg);
         assert!(!out.contains('\x1b'));
         let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 4);
+
+        let w0 = visible_width(lines[0]);
+        assert!(lines.iter().all(|l| visible_width(l) == w0));
+        assert!(lines[0].starts_with('╭') && lines[0].ends_with('╮'));
+        assert!(lines[1].contains(".../demo/agy-statusline (main*)  │  Gemini 4 Neon · high  │  Ctx 25%  │  $0.03"));
+        assert!(lines[2].contains("5h ▮▮▮▮▮▮▮▮▯▯ 85% ↻3h24m  │  7d ▮▮▮▮▯▯▯▯▯▯ 42% ↻5d12h"));
+        assert!(lines[3].starts_with('╰') && lines[3].ends_with('╯'));
+    }
+
+    #[test]
+    fn aligns_cjk_directory_names_inside_box() {
+        let mut p = sample_payload();
+        p.cwd = Some("/tmp/工作区/状态栏".into());
+        let cfg = RenderConfig {
+            color: true,
+            all_quotas: false,
+            show_cost: false,
+            no_box: false,
+            bar_width: None,
+            now_unix: 0,
+        };
+        let out = render_statusline(&p, None, &cfg);
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 4);
+        let w0 = visible_width(lines[0]);
+        assert!(lines.iter().all(|l| visible_width(l) == w0));
+    }
+
+    #[test]
+    fn no_box_renders_two_lines() {
+        let p = sample_payload();
+        let cfg = RenderConfig {
+            color: false,
+            all_quotas: false,
+            show_cost: false,
+            no_box: true,
+            bar_width: None,
+            now_unix: 0,
+        };
+        let out = render_statusline(&p, None, &cfg);
+        let lines: Vec<&str> = out.lines().collect();
         assert_eq!(lines.len(), 2);
         assert_eq!(
             lines[0],
-            ".../demo/agy-statusline (main*)  │  Gemini 4 Neon · high  │  Ctx 25%  │  $0.03"
+            ".../demo/agy-statusline  │  Gemini 4 Neon · high  │  Ctx 25%"
         );
         assert_eq!(
             lines[1],
-            "5h ████████░░ 85% ↻3h24m  │  7d ████░░░░░░ 42% ↻5d12h"
+            "5h ▮▮▮▮▮▮▮▮▯▯ 85% ↻3h24m  │  7d ▮▮▮▮▯▯▯▯▯▯ 42% ↻5d12h"
         );
     }
 
@@ -330,6 +480,7 @@ mod tests {
             color: false,
             all_quotas: false,
             show_cost: false,
+            no_box: true,
             bar_width: None,
             now_unix: 0,
         };
@@ -340,40 +491,51 @@ mod tests {
     }
 
     #[test]
-    fn applies_ansi_color_thresholds_for_context_and_quotas() {
+    fn applies_truecolor_rgb_codes_and_separate_track() {
         let mut p = sample_payload();
         p.context_used_pct = Some(85.0);
         p.quotas[0].remaining_fraction = Some(0.15); // red
-        p.quotas[1].remaining_fraction = Some(0.35); // yellow
+        p.quotas[1].remaining_fraction = Some(0.35); // amber
 
         let cfg = RenderConfig {
             color: true,
             all_quotas: false,
             show_cost: false,
+            no_box: false,
             bar_width: None,
             now_unix: 0,
         };
         let out = render_statusline(&p, None, &cfg);
-        assert!(out.contains("\x1b[31mCtx 85%\x1b[0m"));
-        assert!(out.contains("\x1b[31m█░░░░░░░░░ 15%\x1b[0m"));
-        assert!(out.contains("\x1b[33m███░░░░░░░ 35%\x1b[0m"));
+        // Border #334155
+        assert!(out.contains("\x1b[38;2;51;65;85m╭"));
+        // Red context #F87171
+        assert!(out.contains("\x1b[38;2;248;113;113mCtx 85%\x1b[0m"));
+        // Red filled bar #EF4444 + separate empty track #334155 + bold pct #F87171
+        assert!(out.contains("\x1b[38;2;239;68;68m▮\x1b[0m"));
+        assert!(out.contains("\x1b[38;2;51;65;85m▮▮▮▮▮▮▮▮▮\x1b[0m"));
+        assert!(out.contains("\x1b[1;38;2;248;113;113m 15%\x1b[0m"));
+        // Amber filled bar #F59E0B + bold pct #FBBF24
+        assert!(out.contains("\x1b[38;2;245;158;11m▮▮▮\x1b[0m"));
+        assert!(out.contains("\x1b[1;38;2;251;191;36m 35%\x1b[0m"));
     }
 
     #[test]
-    fn renders_narrow_layout_under_72_columns() {
+    fn omits_box_automatically_when_narrow_width_is_tight() {
         let mut p = sample_payload();
-        p.terminal_width = Some(60);
+        p.terminal_width = Some(52);
         let cfg = RenderConfig {
             color: false,
             all_quotas: false,
             show_cost: false,
+            no_box: false,
             bar_width: None,
             now_unix: 0,
         };
         let out = render_statusline(&p, None, &cfg);
         let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 2);
         assert_eq!(lines[0], "agy-statusline │ Gemini 4 Neon · high │ Ctx 25%");
-        assert_eq!(lines[1], "5h █████░ 85% ↻3h24m │ 7d ██░░░░ 42% ↻5d12h");
+        assert_eq!(lines[1], "5h ▮▮▮▮▮▯ 85% ↻3h24m │ 7d ▮▮▯▯▯▯ 42% ↻5d12h");
     }
 
     #[test]
@@ -383,6 +545,7 @@ mod tests {
             color: false,
             all_quotas: false,
             show_cost: false,
+            no_box: true,
             bar_width: None,
             now_unix: 0,
         };
@@ -390,6 +553,6 @@ mod tests {
         let lines: Vec<&str> = out.lines().collect();
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0], "~  │  No Model  │  Ctx --");
-        assert_eq!(lines[1], "5h ░░░░░░░░░░ --  │  7d ░░░░░░░░░░ --");
+        assert_eq!(lines[1], "5h ▯▯▯▯▯▯▯▯▯▯ --  │  7d ▯▯▯▯▯▯▯▯▯▯ --");
     }
 }
