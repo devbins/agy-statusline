@@ -1,0 +1,13 @@
+[package]
+name = "agy-statusline"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-dependency two-line statusline for Google Antigravity CLI (agy) showing 5-hour and weekly quotas"
+
+[dependencies]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
