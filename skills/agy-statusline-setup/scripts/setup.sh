@@ -622,6 +622,6 @@ if [[ -x "$BIN_PATH" ]]; then
   [[ "$NO_BOX_FLAG" -eq 1 ]] && preview_args+=(--no-box)
   [[ -n "$BAR_WIDTH" ]] && preview_args+=(--bar-width "$BAR_WIDTH")
   echo "Preview:"
-  printf '%s\n' "{\"workspace\":{\"current_dir\":\"${PLUGIN_ROOT}\"},\"model\":{\"id\":\"Gemini 4 Neon (High)\",\"display_name\":\"Gemini 4 Neon\",\"effort\":\"high\"},\"context_window\":{\"used_percentage\":24.5,\"context_window_size\":1048576},\"cost\":{\"total_usd\":0.03},\"mode\":\"auto\",\"quota\":{\"gemini-5h\":{\"remaining_fraction\":0.85,\"reset_in_seconds\":12240},\"gemini-weekly\":{\"remaining_fraction\":0.42,\"reset_in_seconds\":475200}}}" \
+  printf '%s\n' "{\"workspace\":{\"current_dir\":\"${PLUGIN_ROOT}\"},\"model\":{\"id\":\"Gemini 4 Neon (High)\",\"display_name\":\"Gemini 4 Neon\",\"effort\":\"high\"},\"context_window\":{\"used_percentage\":24.5,\"context_window_size\":1048576},\"cost\":{\"total_usd\":0.03},\"cycle_mode\":\"auto\",\"quota\":{\"gemini-5h\":{\"remaining_fraction\":0.85,\"reset_in_seconds\":12240},\"gemini-weekly\":{\"remaining_fraction\":0.42,\"reset_in_seconds\":475200}}}" \
     | "$BIN_PATH" "${preview_args[@]}"
 fi

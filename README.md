@@ -23,7 +23,7 @@ Renders a compact two-line ANSI terminal status bar showing workspace & Git stat
   - Argon models additionally show `Argon 7d` (`gemini-argon-wtu-weekly`) when present.
   - Third-party models (Claude / GPT) automatically switch to `3P 5h` (`3p-5h`) and `3P 7d` (`3p-weekly`) when available.
   - Disabled buckets (`disabled: true`) are filtered out; missing buckets fall back gracefully to `--`.
-- **Workspace, Git, Context & Mode**: Line 1 shows shortened directory path, Git branch + dirty `*` indicator, model name + effort (deduplicated), color-coded context usage (`Ctx <pct>%`), and an execution mode badge (`Auto Mode`, `Accept Edits`, `Plan Mode`, `Default`, `Bypass`, etc.) parsed from `agent_mode`, `permission_mode`, or `mode` when present.
+- **Workspace, Git, Context & Mode**: Line 1 shows shortened directory path, Git branch + dirty `*` indicator, model name + effort (deduplicated), color-coded context usage (`Ctx <pct>%`), and an execution mode badge (`Auto Mode`, `Accept Edits`, `Plan Mode`, `Default`, `Bypass`, etc.) parsed from `cycle_mode` (with fallbacks for `agent_mode`, `permission_mode`, or `mode`) when present.
 - **Responsive Width**: Automatically switches to a compact layout when terminal width is below 72 columns.
 - **Zero Dependencies**: Pure Rust standard library (`[dependencies]` is empty) — builds offline in seconds and executes in milliseconds.
 
@@ -145,7 +145,7 @@ printf '%s\n' '{
   "workspace": {"current_dir": "/path/to/my-app"},
   "model": {"id": "Gemini 4 Neon (High)", "display_name": "Gemini 4 Neon", "effort": "high"},
   "context_window": {"used_percentage": 24.5, "context_window_size": 1048576},
-  "mode": "auto",
+  "cycle_mode": "auto",
   "quota": {
     "gemini-5h": {"remaining_fraction": 0.85, "reset_in_seconds": 12240},
     "gemini-weekly": {"remaining_fraction": 0.42, "reset_in_seconds": 475200}

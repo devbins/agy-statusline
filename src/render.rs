@@ -689,4 +689,36 @@ mod tests {
             assert!(line1.ends_with(&format!("Ctx 25% │ {expected}")));
         }
     }
+
+    #[test]
+    fn renders_cycle_mode_from_json_payload() {
+        let cfg = RenderConfig {
+            color: false,
+            all_quotas: false,
+            show_cost: false,
+            no_box: true,
+            bar_width: None,
+            now_unix: 0,
+        };
+
+        for (mode_val, expected_label) in [
+            ("auto", "Auto Mode"),
+            ("accept-edits", "Accept Edits"),
+            ("plan", "Plan Mode"),
+        ] {
+            let raw = format!(
+                r#"{{"workspace":{{"current_dir":"/tmp/app"}},"model":{{"display_name":"Gemini 4 Neon"}},"context_window":{{"used_percentage":25}},"cycle_mode":"{mode_val}"}}"#
+            );
+            let payload = StatusPayload::from_json(&crate::json::parse(&raw).unwrap());
+            let out = render_statusline(&payload, None, &cfg);
+            let line1 = out.lines().next().unwrap();
+            assert!(line1.ends_with(&format!("Ctx 25%  │  {expected_label}")));
+        }
+
+        let raw_omitted = r#"{"workspace":{"current_dir":"/tmp/app"},"model":{"display_name":"Gemini 4 Neon"},"context_window":{"used_percentage":25}}"#;
+        let payload_omitted = StatusPayload::from_json(&crate::json::parse(raw_omitted).unwrap());
+        let out_omitted = render_statusline(&payload_omitted, None, &cfg);
+        let line1_omitted = out_omitted.lines().next().unwrap();
+        assert!(line1_omitted.ends_with("Ctx 25%"));
+    }
 }

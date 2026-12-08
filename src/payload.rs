@@ -140,6 +140,8 @@ fn extract_mode_value(val: &JsonValue) -> Option<String> {
 
 fn parse_mode(root: &JsonValue) -> Option<String> {
     for key in [
+        "cycle_mode",
+        "cycleMode",
         "agent_mode",
         "agentMode",
         "permission_mode",
@@ -399,6 +401,73 @@ mod tests {
             &parse(r#"{"mode": "default", "agent_mode": "auto"}"#).unwrap(),
         );
         assert_eq!(p_priority.mode.as_deref(), Some("auto"));
+
+        let p_cycle_auto = StatusPayload::from_json(&parse(r#"{"cycle_mode": "auto"}"#).unwrap());
+        assert_eq!(p_cycle_auto.mode.as_deref(), Some("auto"));
+
+        let p_cycle_accept =
+            StatusPayload::from_json(&parse(r#"{"cycle_mode": "accept-edits"}"#).unwrap());
+        assert_eq!(p_cycle_accept.mode.as_deref(), Some("accept-edits"));
+
+        let p_cycle_plan = StatusPayload::from_json(&parse(r#"{"cycle_mode": "plan"}"#).unwrap());
+        assert_eq!(p_cycle_plan.mode.as_deref(), Some("plan"));
+
+        let p_cycle_camel = StatusPayload::from_json(&parse(r#"{"cycleMode": "auto"}"#).unwrap());
+        assert_eq!(p_cycle_camel.mode.as_deref(), Some("auto"));
+
+        let p_cycle_null = StatusPayload::from_json(&parse(r#"{"cycle_mode": null}"#).unwrap());
+        assert_eq!(p_cycle_null.mode, None);
+
+        let p_cycle_priority = StatusPayload::from_json(
+            &parse(r#"{"mode": "default", "agent_mode": "plan", "cycle_mode": "auto"}"#).unwrap(),
+        );
+        assert_eq!(p_cycle_priority.mode.as_deref(), Some("auto"));
+    }
+
+    #[test]
+    fn parses_official_agy_schema_with_cycle_mode() {
+        let raw = r#"{
+            "cwd": "/home/user/my-project",
+            "model": {
+                "id": "Gemini 4 Argon (Medium)",
+                "display_name": "Gemini 4 Argon (Medium)",
+                "effort": "medium"
+            },
+            "workspace": {
+                "current_dir": "/home/user/my-project",
+                "project_dir": "/home/user/my-project"
+            },
+            "context_window": {
+                "total_input_tokens": 88244,
+                "total_output_tokens": 61074,
+                "context_window_size": 1048576,
+                "used_percentage": 14.24,
+                "remaining_percentage": 85.76
+            },
+            "quota": {
+                "gemini-weekly": {
+                    "remaining_fraction": 0.9378,
+                    "reset_time": "2026-07-06T07:50:32Z",
+                    "reset_in_seconds": 560580
+                }
+            },
+            "vcs": {"type": "git"},
+            "cycle_mode": "plan",
+            "terminal_width": 111,
+            "cost": {"total_usd": 0.4213}
+        }"#;
+
+        let payload = StatusPayload::from_json(&parse(raw).unwrap());
+        assert_eq!(payload.cwd.as_deref(), Some("/home/user/my-project"));
+        assert_eq!(payload.terminal_width, Some(111));
+        assert_eq!(payload.model_name.as_deref(), Some("Gemini 4 Argon (Medium)"));
+        assert_eq!(payload.model_effort.as_deref(), Some("medium"));
+        assert_eq!(payload.context_used_pct, Some(14.24));
+        assert_eq!(payload.cost_total_usd, Some(0.4213));
+        assert_eq!(payload.mode.as_deref(), Some("plan"));
+        assert_eq!(payload.vcs_branch, None);
+        assert_eq!(payload.quotas.len(), 1);
+        assert_eq!(payload.quotas[0].id, "gemini-weekly");
     }
 
     #[test]
