@@ -39,7 +39,7 @@ agy plugin install https://github.com/devbins/agy-statusline.git
 
 *(You can also install from a local clone with `agy plugin install /path/to/agy-statusline`.)*
 
-Then inside an `agy` session, run the bundled setup skill to automatically download the precompiled binary for your platform (no Rust toolchain required, with automatic Cargo fallback if needed) and configure `~/.gemini/antigravity-cli/settings.json`:
+Then inside an `agy` session, run the bundled setup skill to automatically download the precompiled binary for your platform (no Rust toolchain required, with automatic Cargo fallback if needed), install it to `~/.gemini/antigravity-cli/bin/agy-statusline` so it persists across plugin updates, and configure `~/.gemini/antigravity-cli/settings.json`:
 
 ```text
 /agy-statusline:agy-statusline-setup
@@ -54,6 +54,7 @@ Optional setup flags you can pass when invoking `/agy-statusline:agy-statusline-
 - `--from-source`: force building locally from source with Cargo
 - `--version <tag>`: pin a specific GitHub Release tag (e.g., `v0.1.0` or `latest`)
 - `--binary <path>`: use an existing local `agy-statusline` binary
+- `--install-dir <path>`: override the binary install directory (default: `~/.gemini/antigravity-cli/bin`)
 - `--uninstall`: cleanly remove `statusLine` from `settings.json`
 
 Restart `agy` (or run `/statusline on`) after setup for changes to take effect.

@@ -4,8 +4,8 @@ set -euo pipefail
 PLUGIN_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 SETTINGS_FILE="${HOME}/.gemini/antigravity-cli/settings.json"
 REPO="${AGY_STATUSLINE_REPO:-devbins/agy-statusline}"
-BIN_DIR="${PLUGIN_ROOT}/bin"
-BIN_PATH="${BIN_DIR}/agy-statusline"
+BIN_DIR="${AGY_STATUSLINE_BIN_DIR:-${HOME}/.gemini/antigravity-cli/bin}"
+BIN_PATH=""
 
 ALL_QUOTAS=0
 SHOW_COST=0
@@ -47,6 +47,7 @@ Options:
   --from-source         Force building locally with cargo instead of downloading
   --version <tag>       Pin a release tag to download (e.g., v0.1.0 or latest)
   --binary <path>       Use an existing local binary (skips download and build)
+  --install-dir <path>  Override binary install directory (default: ~/.gemini/antigravity-cli/bin)
   --uninstall           Remove the statusLine key from settings without touching other keys
   --dry-run             Print planned changes without downloading, building, or writing files
   --settings <path>     Override target settings.json path
@@ -108,6 +109,15 @@ while [[ $# -gt 0 ]]; do
       CUSTOM_BINARY="${1#*=}"
       shift
       ;;
+    --install-dir)
+      [[ $# -ge 2 ]] || { echo "Error: --install-dir requires a path" >&2; exit 1; }
+      BIN_DIR="$2"
+      shift 2
+      ;;
+    --install-dir=*)
+      BIN_DIR="${1#*=}"
+      shift
+      ;;
     --uninstall)
       UNINSTALL=1
       shift
@@ -148,8 +158,15 @@ fi
 
 resolve_abs_path() {
   local p="$1"
+  while [[ "$p" != "/" && "$p" == */ ]]; do
+    p="${p%/}"
+  done
   if [[ "$p" == /* ]]; then
     printf '%s' "$p"
+    return 0
+  fi
+  if [[ "$p" == "." ]]; then
+    printf '%s' "$PWD"
     return 0
   fi
   local dir
@@ -157,17 +174,36 @@ resolve_abs_path() {
   dir="$(dirname "$p")"
   base="$(basename "$p")"
   if [[ -d "$dir" ]]; then
-    printf '%s/%s' "$(cd "$dir" && pwd)" "$base"
+    local abs_dir
+    abs_dir="$(cd "$dir" && pwd)"
+    if [[ "$abs_dir" == "/" ]]; then
+      printf '/%s' "$base"
+    else
+      printf '%s/%s' "$abs_dir" "$base"
+    fi
   else
     printf '%s/%s' "$PWD" "${p#./}"
   fi
 }
 
+if [[ -z "$BIN_DIR" ]]; then
+  echo "Error: --install-dir cannot be empty" >&2
+  exit 1
+fi
+BIN_DIR="$(resolve_abs_path "$BIN_DIR")"
+if [[ "$BIN_DIR" == "/" ]]; then
+  BIN_PATH="/agy-statusline"
+else
+  BIN_PATH="${BIN_DIR}/agy-statusline"
+fi
+
 if [[ -n "$CUSTOM_BINARY" ]]; then
   BIN_PATH="$(resolve_abs_path "$CUSTOM_BINARY")"
 elif [[ "$SKIP_BUILD" -eq 1 ]]; then
-  if [[ -x "${BIN_DIR}/agy-statusline" ]]; then
-    BIN_PATH="${BIN_DIR}/agy-statusline"
+  if [[ -x "${BIN_PATH}" ]]; then
+    :
+  elif [[ -x "${PLUGIN_ROOT}/bin/agy-statusline" ]]; then
+    BIN_PATH="${PLUGIN_ROOT}/bin/agy-statusline"
   elif [[ -x "${PLUGIN_ROOT}/target/release/agy-statusline" ]]; then
     BIN_PATH="${PLUGIN_ROOT}/target/release/agy-statusline"
   fi

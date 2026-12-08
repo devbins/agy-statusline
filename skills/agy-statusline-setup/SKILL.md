@@ -9,7 +9,7 @@ description: >-
 
 Use [setup.sh](./scripts/setup.sh) inside this skill directory to install the `agy-statusline` binary and safely update `~/.gemini/antigravity-cli/settings.json` without overwriting other settings.
 
-By default, `setup.sh` downloads a precompiled binary matching your OS/architecture from GitHub Releases (no Rust toolchain required), verifies its SHA256 checksum, and falls back to building from source with `cargo` if needed.
+By default, `setup.sh` downloads a precompiled binary matching your OS/architecture from GitHub Releases (no Rust toolchain required), verifies its SHA256 checksum, installs it to `~/.gemini/antigravity-cli/bin/agy-statusline` (so it persists across plugin updates), and falls back to building from source with `cargo` if needed.
 
 ## Steps
 
@@ -29,6 +29,7 @@ By default, `setup.sh` downloads a precompiled binary matching your OS/architect
    - `--from-source`: force building locally via `cargo build --release` instead of downloading a prebuilt binary.
    - `--version <tag>`: pin a specific GitHub Release tag (e.g., `v0.1.0` or `latest`).
    - `--binary <path>`: use an existing local executable binary (skips download and build).
+   - `--install-dir <path>`: override the binary install directory (default: `~/.gemini/antigravity-cli/bin`).
 
    Example:
    ```bash
