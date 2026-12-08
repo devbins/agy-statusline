@@ -23,6 +23,7 @@ pub struct StatusPayload {
     pub cost_total_usd: Option<f64>,
     pub vcs_branch: Option<String>,
     pub vcs_dirty: bool,
+    pub mode: Option<String>,
     pub quotas: Vec<QuotaBucket>,
 }
 
@@ -117,9 +118,73 @@ impl StatusPayload {
                 .unwrap_or(false);
         }
 
+        payload.mode = parse_mode(root);
         payload.quotas = parse_quotas(root);
         payload
     }
+}
+
+fn extract_mode_value(val: &JsonValue) -> Option<String> {
+    if let Some(s) = non_empty_str(val.as_str()) {
+        return Some(s);
+    }
+    if val.as_object().is_some() {
+        for key in ["id", "mode", "name", "display_name", "label"] {
+            if let Some(s) = non_empty_str(val.get(key).and_then(|v| v.as_str())) {
+                return Some(s);
+            }
+        }
+    }
+    None
+}
+
+fn parse_mode(root: &JsonValue) -> Option<String> {
+    for key in [
+        "agent_mode",
+        "agentMode",
+        "permission_mode",
+        "permissionMode",
+        "approval_mode",
+        "approvalMode",
+        "execution_mode",
+        "executionMode",
+        "mode",
+    ] {
+        if let Some(mode) = root.get(key).and_then(extract_mode_value) {
+            return Some(mode);
+        }
+    }
+
+    for (parent_key, child_keys) in [
+        ("agent", &["mode", "agent_mode", "agentMode"][..]),
+        ("session", &["agent_mode", "permission_mode", "mode"][..]),
+        ("permissions", &["mode", "permission_mode", ""][..]),
+    ] {
+        if let Some(parent) = root.get(parent_key) {
+            for &child_key in child_keys {
+                if child_key.is_empty() {
+                    continue;
+                }
+                if let Some(mode) = parent.get(child_key).and_then(extract_mode_value) {
+                    return Some(mode);
+                }
+            }
+        }
+    }
+
+    for (keys, mapped) in [
+        (["plan_mode", "planMode"], "plan"),
+        (["auto_mode", "autoMode"], "auto"),
+        (["accept_edits", "acceptEdits"], "accept-edits"),
+    ] {
+        for key in keys {
+            if root.get(key).and_then(|v| v.as_bool()) == Some(true) {
+                return Some(mapped.to_string());
+            }
+        }
+    }
+
+    None
 }
 
 fn non_empty_str(opt: Option<&str>) -> Option<String> {
@@ -308,6 +373,57 @@ mod tests {
         let payload = StatusPayload::from_json(&parse(raw).unwrap());
         assert_eq!(payload.vcs_branch.as_deref(), Some("feat/statusline"));
         assert!(payload.vcs_dirty);
+    }
+
+    #[test]
+    fn parses_mode_from_top_level_keys_and_priority() {
+        let p_mode = StatusPayload::from_json(&parse(r#"{"mode": "auto"}"#).unwrap());
+        assert_eq!(p_mode.mode.as_deref(), Some("auto"));
+
+        let p_agent_mode =
+            StatusPayload::from_json(&parse(r#"{"agent_mode": "accept-edits"}"#).unwrap());
+        assert_eq!(p_agent_mode.mode.as_deref(), Some("accept-edits"));
+
+        let p_perm =
+            StatusPayload::from_json(&parse(r#"{"permission_mode": "plan"}"#).unwrap());
+        assert_eq!(p_perm.mode.as_deref(), Some("plan"));
+
+        let p_camel = StatusPayload::from_json(&parse(r#"{"agentMode": "auto"}"#).unwrap());
+        assert_eq!(p_camel.mode.as_deref(), Some("auto"));
+
+        let p_approval =
+            StatusPayload::from_json(&parse(r#"{"approval_mode": "bypassPermissions"}"#).unwrap());
+        assert_eq!(p_approval.mode.as_deref(), Some("bypassPermissions"));
+
+        let p_priority = StatusPayload::from_json(
+            &parse(r#"{"mode": "default", "agent_mode": "auto"}"#).unwrap(),
+        );
+        assert_eq!(p_priority.mode.as_deref(), Some("auto"));
+    }
+
+    #[test]
+    fn parses_mode_from_object_nested_and_boolean_fallbacks() {
+        let p_obj = StatusPayload::from_json(
+            &parse(r#"{"agent_mode": {"id": "accept-edits", "display_name": "Accept Edits"}}"#)
+                .unwrap(),
+        );
+        assert_eq!(p_obj.mode.as_deref(), Some("accept-edits"));
+
+        let p_session =
+            StatusPayload::from_json(&parse(r#"{"session": {"mode": "plan"}}"#).unwrap());
+        assert_eq!(p_session.mode.as_deref(), Some("plan"));
+
+        let p_agent =
+            StatusPayload::from_json(&parse(r#"{"agent": {"mode": "auto"}}"#).unwrap());
+        assert_eq!(p_agent.mode.as_deref(), Some("auto"));
+
+        let p_bool = StatusPayload::from_json(&parse(r#"{"plan_mode": true}"#).unwrap());
+        assert_eq!(p_bool.mode.as_deref(), Some("plan"));
+
+        let p_empty = StatusPayload::from_json(
+            &parse(r#"{"mode": "   ", "agent_mode": "", "plan_mode": false}"#).unwrap(),
+        );
+        assert_eq!(p_empty.mode, None);
     }
 
     #[test]

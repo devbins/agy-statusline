@@ -9,10 +9,10 @@ Renders a compact two-line ANSI terminal status bar showing workspace & Git stat
 ## Example Output
 
 ```text
-╭──────────────────────────────────────────────────────────────────╮
-│  ~/projects/my-app (main*)  │  Gemini 4 Neon · high  │  Ctx 25%  │
-│  5h ▮▮▮▮▮▮▮▮▯▯  85% · 3h24m  │  7d ▮▮▮▮▯▯▯▯▯▯  42% · 5d12h       │
-╰──────────────────────────────────────────────────────────────────╯
+╭────────────────────────────────────────────────────────────────────────────────╮
+│  ~/projects/my-app (main*)  │  Gemini 4 Neon · high  │  Ctx 25%  │  Auto Mode  │
+│  5h ▮▮▮▮▮▮▮▮▯▯  85% · 3h24m  │  7d ▮▮▮▮▯▯▯▯▯▯  42% · 5d12h                     │
+╰────────────────────────────────────────────────────────────────────────────────╯
 ```
 
 ## Features
@@ -23,7 +23,7 @@ Renders a compact two-line ANSI terminal status bar showing workspace & Git stat
   - Argon models additionally show `Argon 7d` (`gemini-argon-wtu-weekly`) when present.
   - Third-party models (Claude / GPT) automatically switch to `3P 5h` (`3p-5h`) and `3P 7d` (`3p-weekly`) when available.
   - Disabled buckets (`disabled: true`) are filtered out; missing buckets fall back gracefully to `--`.
-- **Workspace, Git & Context**: Line 1 shows shortened directory path, Git branch + dirty `*` indicator, model name + effort (deduplicated), and color-coded context usage (`Ctx <pct>%`).
+- **Workspace, Git, Context & Mode**: Line 1 shows shortened directory path, Git branch + dirty `*` indicator, model name + effort (deduplicated), color-coded context usage (`Ctx <pct>%`), and an execution mode badge (`Auto Mode`, `Accept Edits`, `Plan Mode`, `Default`, `Bypass`, etc.) parsed from `agent_mode`, `permission_mode`, or `mode` when present.
 - **Responsive Width**: Automatically switches to a compact layout when terminal width is below 72 columns.
 - **Zero Dependencies**: Pure Rust standard library (`[dependencies]` is empty) — builds offline in seconds and executes in milliseconds.
 
@@ -39,23 +39,53 @@ agy plugin install https://github.com/devbins/agy-statusline.git
 
 *(You can also install from a local clone with `agy plugin install /path/to/agy-statusline`.)*
 
-Then inside an `agy` session, run the bundled setup skill to build the release binary and configure `~/.gemini/antigravity-cli/settings.json` automatically:
+Then inside an `agy` session, run the bundled setup skill to automatically download the precompiled binary for your platform (no Rust toolchain required, with automatic Cargo fallback if needed) and configure `~/.gemini/antigravity-cli/settings.json`:
 
 ```text
-/agy-statusline-setup
+/agy-statusline:agy-statusline-setup
 ```
 
-Optional setup flags you can pass when invoking `/agy-statusline-setup` or running `./skills/agy-statusline-setup/scripts/setup.sh`:
+Optional setup flags you can pass when invoking `/agy-statusline:agy-statusline-setup` or running `./skills/agy-statusline-setup/scripts/setup.sh`:
 - `--all-quotas`: display all active quota buckets
 - `--show-cost`: display estimated session USD cost on Line 1
 - `--no-box`: disable the rounded dock box border (plain two-line output)
 - `--stack-with-default`: render below the default statusline
 - `--bar-width <N>`: override progress bar width
+- `--from-source`: force building locally from source with Cargo
+- `--version <tag>`: pin a specific GitHub Release tag (e.g., `v0.1.0` or `latest`)
+- `--binary <path>`: use an existing local `agy-statusline` binary
 - `--uninstall`: cleanly remove `statusLine` from `settings.json`
 
 Restart `agy` (or run `/statusline on`) after setup for changes to take effect.
 
-### Option 2: `cargo install` + `/statusline`
+### Option 2: Precompiled Binary (No Rust Required)
+
+Download a prebuilt archive from [GitHub Releases](https://github.com/devbins/agy-statusline/releases):
+
+| Platform | Target | Archive |
+| --- | --- | --- |
+| macOS (Apple Silicon) | `aarch64-apple-darwin` | `agy-statusline-aarch64-apple-darwin.tar.gz` |
+| macOS (Intel) | `x86_64-apple-darwin` | `agy-statusline-x86_64-apple-darwin.tar.gz` |
+| Linux (x86_64, static musl) | `x86_64-unknown-linux-musl` | `agy-statusline-x86_64-unknown-linux-musl.tar.gz` |
+| Linux (ARM64, static musl) | `aarch64-unknown-linux-musl` | `agy-statusline-aarch64-unknown-linux-musl.tar.gz` |
+| Windows (x86_64) | `x86_64-pc-windows-msvc` | `agy-statusline-x86_64-pc-windows-msvc.zip` |
+
+Example for macOS / Linux (replace `<target>` from the table above):
+
+```bash
+mkdir -p ~/.local/bin
+curl -fsSL https://github.com/devbins/agy-statusline/releases/latest/download/agy-statusline-<target>.tar.gz \
+  | tar -xz -C ~/.local/bin
+chmod +x ~/.local/bin/agy-statusline
+```
+
+Then enable it inside an `agy` session (make sure `~/.local/bin` is on your `PATH`):
+
+```text
+/statusline agy-statusline
+```
+
+### Option 3: `cargo install` + `/statusline`
 
 Install the binary onto `PATH`:
 
@@ -71,7 +101,7 @@ Then enable it inside an `agy` session without specifying a path:
 /statusline agy-statusline
 ```
 
-### Option 3: Manual Build & `settings.json`
+### Option 4: Manual Build & `settings.json`
 
 ```bash
 git clone https://github.com/devbins/agy-statusline.git
@@ -114,6 +144,7 @@ printf '%s\n' '{
   "workspace": {"current_dir": "/path/to/my-app"},
   "model": {"id": "Gemini 4 Neon (High)", "display_name": "Gemini 4 Neon", "effort": "high"},
   "context_window": {"used_percentage": 24.5, "context_window_size": 1048576},
+  "mode": "auto",
   "quota": {
     "gemini-5h": {"remaining_fraction": 0.85, "reset_in_seconds": 12240},
     "gemini-weekly": {"remaining_fraction": 0.42, "reset_in_seconds": 475200}

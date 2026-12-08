@@ -36,6 +36,7 @@ enum Tone {
     PctAmberB,   // bold #FBBF24
     PctRed,      // #F87171
     PctRedB,     // bold #F87171
+    ModeCyanB,   // bold #38BDF8
 }
 
 pub fn render_statusline(
@@ -98,7 +99,7 @@ fn render_line1(
     let mut parts = Vec::new();
 
     // Directory + optional Git branch
-    let home = env::var("HOME").ok();
+    let home = env::var("HOME").or_else(|_| env::var("USERPROFILE")).ok();
     let dir_str = format_dir(payload.cwd.as_deref(), home.as_deref(), narrow);
     let mut loc = paint(&dir_str, Tone::PathCyan, config.color);
     if let Some(g) = git {
@@ -149,6 +150,13 @@ fn render_line1(
                 format!("${usd:.2}")
             };
             parts.push(paint(&cost_str, Tone::Muted, config.color));
+        }
+    }
+
+    // Optional execution / permission mode badge
+    if let Some(raw_mode) = payload.mode.as_deref() {
+        if let Some((label, tone)) = format_mode(raw_mode, narrow) {
+            parts.push(paint(&label, tone, config.color));
         }
     }
 
@@ -307,6 +315,48 @@ fn contains_effort_tag(model_name: &str, effort: &str) -> bool {
     model_name.to_ascii_lowercase().contains(&needle)
 }
 
+fn format_mode(raw: &str, narrow: bool) -> Option<(String, Tone)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let canonical: String = trimmed
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+
+    let (label, tone) = match canonical.as_str() {
+        "auto" | "automode" => (
+            if narrow { "Auto" } else { "Auto Mode" }.to_string(),
+            Tone::PctGreenB,
+        ),
+        "acceptedits" | "acceptedit" | "autoedit" | "autoedits" | "edit" | "edits" => (
+            if narrow { "Accept" } else { "Accept Edits" }.to_string(),
+            Tone::PctAmberB,
+        ),
+        "plan" | "planmode" => (
+            if narrow { "Plan" } else { "Plan Mode" }.to_string(),
+            Tone::ModeCyanB,
+        ),
+        "default" | "normal" | "ask" | "review" | "requestreview" | "manual" => {
+            ("Default".to_string(), Tone::Muted)
+        }
+        "dontask" => (
+            if narrow { "NoAsk" } else { "Don't Ask" }.to_string(),
+            Tone::PctRedB,
+        ),
+        "bypasspermissions" | "bypass" | "alwaysproceed" | "yolo" => {
+            ("Bypass".to_string(), Tone::PctRedB)
+        }
+        "turbo" | "turbomode" => ("Turbo".to_string(), Tone::PctRedB),
+        _ => (trimmed.to_string(), Tone::LabelBold),
+    };
+
+    Some((label, tone))
+}
+
 fn format_dir(cwd: Option<&str>, home: Option<&str>, narrow: bool) -> String {
     let Some(raw) = cwd.map(str::trim).filter(|s| !s.is_empty()) else {
         return "~".to_string();
@@ -370,6 +420,7 @@ fn paint(text: &str, tone: Tone, color: bool) -> String {
         Tone::PctAmberB => "1;38;2;251;191;36",
         Tone::PctRed => "38;2;248;113;113",
         Tone::PctRedB => "1;38;2;248;113;113",
+        Tone::ModeCyanB => "1;38;2;56;189;248",
     };
     format!("\x1b[{code}m{text}\x1b[0m")
 }
@@ -391,6 +442,7 @@ mod tests {
             cost_total_usd: Some(0.0342),
             vcs_branch: None,
             vcs_dirty: false,
+            mode: None,
             quotas: vec![
                 QuotaBucket {
                     id: "gemini-5h".into(),
@@ -565,5 +617,76 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0], "~  │  No Model  │  Ctx --");
         assert_eq!(lines[1], "5h ▯▯▯▯▯▯▯▯▯▯  --  │  7d ▯▯▯▯▯▯▯▯▯▯  --");
+    }
+
+    #[test]
+    fn renders_execution_modes_with_colors_and_box_alignment() {
+        let cases = [
+            ("auto", "Auto Mode", "\x1b[1;38;2;52;211;153mAuto Mode\x1b[0m"),
+            (
+                "accept-edits",
+                "Accept Edits",
+                "\x1b[1;38;2;251;191;36mAccept Edits\x1b[0m",
+            ),
+            (
+                "acceptEdits",
+                "Accept Edits",
+                "\x1b[1;38;2;251;191;36mAccept Edits\x1b[0m",
+            ),
+            ("plan", "Plan Mode", "\x1b[1;38;2;56;189;248mPlan Mode\x1b[0m"),
+            ("default", "Default", "\x1b[38;2;148;163;184mDefault\x1b[0m"),
+            (
+                "bypassPermissions",
+                "Bypass",
+                "\x1b[1;38;2;248;113;113mBypass\x1b[0m",
+            ),
+        ];
+
+        for (raw, expected_plain, expected_colored) in cases {
+            let mut p = sample_payload();
+            p.mode = Some(raw.to_string());
+
+            let cfg_plain = RenderConfig {
+                color: false,
+                all_quotas: false,
+                show_cost: false,
+                no_box: false,
+                bar_width: None,
+                now_unix: 0,
+            };
+            let out_plain = render_statusline(&p, None, &cfg_plain);
+            let lines: Vec<&str> = out_plain.lines().collect();
+            assert_eq!(lines.len(), 4);
+            let w0 = visible_width(lines[0]);
+            assert!(lines.iter().all(|l| visible_width(l) == w0));
+            assert!(lines[1].contains(&format!("Ctx 25%  │  {expected_plain}")));
+
+            let cfg_color = RenderConfig {
+                color: true,
+                ..cfg_plain
+            };
+            let out_color = render_statusline(&p, None, &cfg_color);
+            assert!(out_color.contains(expected_colored));
+        }
+    }
+
+    #[test]
+    fn renders_compact_mode_labels_in_narrow_width() {
+        for (raw, expected) in [("auto", "Auto"), ("accept-edits", "Accept"), ("plan", "Plan")] {
+            let mut p = sample_payload();
+            p.terminal_width = Some(60);
+            p.mode = Some(raw.to_string());
+            let cfg = RenderConfig {
+                color: false,
+                all_quotas: false,
+                show_cost: false,
+                no_box: true,
+                bar_width: None,
+                now_unix: 0,
+            };
+            let out = render_statusline(&p, None, &cfg);
+            let line1 = out.lines().next().unwrap();
+            assert!(line1.ends_with(&format!("Ctx 25% │ {expected}")));
+        }
     }
 }

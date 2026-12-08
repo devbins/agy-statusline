@@ -3,6 +3,9 @@ set -euo pipefail
 
 PLUGIN_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 SETTINGS_FILE="${HOME}/.gemini/antigravity-cli/settings.json"
+REPO="${AGY_STATUSLINE_REPO:-devbins/agy-statusline}"
+BIN_DIR="${PLUGIN_ROOT}/bin"
+BIN_PATH="${BIN_DIR}/agy-statusline"
 
 ALL_QUOTAS=0
 SHOW_COST=0
@@ -13,12 +16,26 @@ STACK_WITH_DEFAULT=0
 UNINSTALL=0
 DRY_RUN=0
 SKIP_BUILD=0
+FROM_SOURCE=0
+REQUESTED_VERSION=""
+CUSTOM_BINARY=""
+TMP_DIR=""
+
+cleanup() {
+  if [[ -n "${TMP_DIR:-}" && -d "${TMP_DIR}" ]]; then
+    rm -rf "${TMP_DIR}"
+  fi
+}
+trap cleanup EXIT
 
 usage() {
   cat <<'EOF'
 Usage: setup.sh [OPTIONS]
 
-Build and configure agy-statusline in Google Antigravity CLI settings.
+Install and configure agy-statusline in Google Antigravity CLI settings.
+By default, downloads a precompiled release binary from GitHub Releases
+(no Rust toolchain required), falling back to building from source if Cargo
+is available.
 
 Options:
   --all-quotas          Include --all-quotas in the configured statusLine command
@@ -27,10 +44,13 @@ Options:
   --no-color            Include --no-color in the configured statusLine command
   --bar-width <N>       Include --bar-width <N> in the configured statusLine command
   --stack-with-default  Set stack_with_default=true (default: false)
+  --from-source         Force building locally with cargo instead of downloading
+  --version <tag>       Pin a release tag to download (e.g., v0.1.0 or latest)
+  --binary <path>       Use an existing local binary (skips download and build)
   --uninstall           Remove the statusLine key from settings without touching other keys
-  --dry-run             Print planned changes without building or writing files
+  --dry-run             Print planned changes without downloading, building, or writing files
   --settings <path>     Override target settings.json path
-  --skip-build          Skip cargo release build
+  --skip-build          Skip downloading/building and use existing binary
   -h, --help            Show this help message
 EOF
 }
@@ -64,6 +84,28 @@ while [[ $# -gt 0 ]]; do
       ;;
     --stack-with-default)
       STACK_WITH_DEFAULT=1
+      shift
+      ;;
+    --from-source)
+      FROM_SOURCE=1
+      shift
+      ;;
+    --version)
+      [[ $# -ge 2 ]] || { echo "Error: --version requires a tag" >&2; exit 1; }
+      REQUESTED_VERSION="$2"
+      shift 2
+      ;;
+    --version=*)
+      REQUESTED_VERSION="${1#*=}"
+      shift
+      ;;
+    --binary)
+      [[ $# -ge 2 ]] || { echo "Error: --binary requires a path" >&2; exit 1; }
+      CUSTOM_BINARY="$2"
+      shift 2
+      ;;
+    --binary=*)
+      CUSTOM_BINARY="${1#*=}"
       shift
       ;;
     --uninstall)
@@ -104,7 +146,231 @@ if [[ -n "$BAR_WIDTH" ]] && ! [[ "$BAR_WIDTH" =~ ^[1-9][0-9]*$ ]]; then
   exit 1
 fi
 
-BIN_PATH="${PLUGIN_ROOT}/target/release/agy-statusline"
+resolve_abs_path() {
+  local p="$1"
+  if [[ "$p" == /* ]]; then
+    printf '%s' "$p"
+    return 0
+  fi
+  local dir
+  local base
+  dir="$(dirname "$p")"
+  base="$(basename "$p")"
+  if [[ -d "$dir" ]]; then
+    printf '%s/%s' "$(cd "$dir" && pwd)" "$base"
+  else
+    printf '%s/%s' "$PWD" "${p#./}"
+  fi
+}
+
+if [[ -n "$CUSTOM_BINARY" ]]; then
+  BIN_PATH="$(resolve_abs_path "$CUSTOM_BINARY")"
+elif [[ "$SKIP_BUILD" -eq 1 ]]; then
+  if [[ -x "${BIN_DIR}/agy-statusline" ]]; then
+    BIN_PATH="${BIN_DIR}/agy-statusline"
+  elif [[ -x "${PLUGIN_ROOT}/target/release/agy-statusline" ]]; then
+    BIN_PATH="${PLUGIN_ROOT}/target/release/agy-statusline"
+  fi
+fi
+
+read_plugin_version() {
+  local ver=""
+  if [[ -f "${PLUGIN_ROOT}/plugin.json" ]]; then
+    ver="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "${PLUGIN_ROOT}/plugin.json" | head -n 1)"
+  fi
+  if [[ -z "$ver" && -f "${PLUGIN_ROOT}/Cargo.toml" ]]; then
+    ver="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "${PLUGIN_ROOT}/Cargo.toml" | head -n 1)"
+  fi
+  printf '%s' "$ver"
+}
+
+detect_target() {
+  local os arch
+  os="$(uname -s)"
+  arch="$(uname -m)"
+  case "${os}:${arch}" in
+    Darwin:arm64|Darwin:aarch64)
+      printf 'aarch64-apple-darwin'
+      ;;
+    Darwin:x86_64|Darwin:amd64)
+      printf 'x86_64-apple-darwin'
+      ;;
+    Linux:x86_64|Linux:amd64)
+      printf 'x86_64-unknown-linux-musl'
+      ;;
+    Linux:aarch64|Linux:arm64)
+      printf 'aarch64-unknown-linux-musl'
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+release_base_url() {
+  local tag="$1"
+  if [[ -n "${AGY_STATUSLINE_RELEASE_BASE_URL:-}" ]]; then
+    printf '%s' "${AGY_STATUSLINE_RELEASE_BASE_URL%/}"
+  elif [[ "$tag" == "latest" ]]; then
+    printf 'https://github.com/%s/releases/latest/download' "$REPO"
+  else
+    printf 'https://github.com/%s/releases/download/%s' "$REPO" "$tag"
+  fi
+}
+
+download_file() {
+  local url="$1"
+  local dest="$2"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL -o "$dest" "$url"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -qO "$dest" "$url"
+  else
+    echo "Error: curl or wget is required to download prebuilt binaries." >&2
+    return 1
+  fi
+}
+
+compute_sha256() {
+  local file="$1"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$file" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$file" | awk '{print $1}'
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 - "$file" <<'PY'
+import hashlib, sys
+h = hashlib.sha256()
+with open(sys.argv[1], "rb") as f:
+    for chunk in iter(lambda: f.read(65536), b""):
+        h.update(chunk)
+print(h.hexdigest())
+PY
+  else
+    echo "Error: sha256sum, shasum, or python3 is required to verify checksums." >&2
+    return 1
+  fi
+}
+
+verify_sha256() {
+  local file="$1"
+  local sums_file="$2"
+  local archive_name="$3"
+
+  local expected actual
+  expected="$(awk -v name="$archive_name" '{
+    fname = $2
+    sub(/^\*/, "", fname)
+    if (fname == name) {
+      print $1
+      exit
+    }
+  }' "$sums_file" | tr '[:upper:]' '[:lower:]')"
+
+  if [[ -z "$expected" ]]; then
+    echo "Error: no SHA256 entry found for ${archive_name} in SHA256SUMS.txt." >&2
+    return 1
+  fi
+
+  actual="$(compute_sha256 "$file" | tr '[:upper:]' '[:lower:]')"
+  if [[ "$actual" != "$expected" ]]; then
+    echo "Error: SHA256 mismatch for ${archive_name} (expected ${expected}, got ${actual})." >&2
+    return 1
+  fi
+}
+
+install_binary_atomic() {
+  local src="$1"
+  mkdir -p "$BIN_DIR"
+  local tmp_bin
+  tmp_bin="$(mktemp "${BIN_DIR}/.agy-statusline.XXXXXX")"
+  cp "$src" "$tmp_bin"
+  chmod +x "$tmp_bin"
+  mv "$tmp_bin" "$BIN_PATH"
+}
+
+download_prebuilt() {
+  local tag="$1"
+  local target
+  if ! target="$(detect_target)"; then
+    echo "Error: unsupported platform $(uname -s)/$(uname -m) for prebuilt downloads." >&2
+    return 1
+  fi
+
+  local base_url archive_name archive_url sums_url
+  base_url="$(release_base_url "$tag")"
+  archive_name="agy-statusline-${target}.tar.gz"
+  archive_url="${base_url}/${archive_name}"
+  sums_url="${base_url}/SHA256SUMS.txt"
+
+  TMP_DIR="$(mktemp -d)"
+  local archive_path="${TMP_DIR}/${archive_name}"
+  local sums_path="${TMP_DIR}/SHA256SUMS.txt"
+  local extract_dir="${TMP_DIR}/extract"
+  mkdir -p "$extract_dir"
+
+  echo "Downloading prebuilt binary (${target}, ${tag}) from ${archive_url}..."
+  if ! download_file "$archive_url" "$archive_path"; then
+    rm -rf "$TMP_DIR"
+    TMP_DIR=""
+    return 1
+  fi
+  if ! download_file "$sums_url" "$sums_path"; then
+    rm -rf "$TMP_DIR"
+    TMP_DIR=""
+    return 1
+  fi
+
+  if ! verify_sha256 "$archive_path" "$sums_path" "$archive_name"; then
+    rm -rf "$TMP_DIR"
+    TMP_DIR=""
+    return 1
+  fi
+
+  tar -xzf "$archive_path" -C "$extract_dir"
+  if [[ ! -f "${extract_dir}/agy-statusline" ]]; then
+    echo "Error: extracted archive did not contain agy-statusline." >&2
+    rm -rf "$TMP_DIR"
+    TMP_DIR=""
+    return 1
+  fi
+
+  install_binary_atomic "${extract_dir}/agy-statusline"
+  rm -rf "$TMP_DIR"
+  TMP_DIR=""
+
+  if ! "${BIN_PATH}" --version >/dev/null 2>&1; then
+    echo "Error: downloaded binary at ${BIN_PATH} failed smoke test." >&2
+    return 1
+  fi
+  echo "Installed prebuilt binary to ${BIN_PATH} (SHA256 verified)."
+}
+
+build_from_source() {
+  if ! command -v cargo >/dev/null 2>&1; then
+    echo "Error: cargo not found on PATH. Install Rust (https://rustup.rs) and retry." >&2
+    exit 1
+  fi
+  cargo build --release \
+    --manifest-path "${PLUGIN_ROOT}/Cargo.toml" \
+    --target-dir "${PLUGIN_ROOT}/target"
+  install_binary_atomic "${PLUGIN_ROOT}/target/release/agy-statusline"
+  echo "Built and installed binary to ${BIN_PATH}."
+}
+
+resolve_primary_tag() {
+  if [[ -n "$REQUESTED_VERSION" ]]; then
+    printf '%s' "$REQUESTED_VERSION"
+    return 0
+  fi
+  local ver
+  ver="$(read_plugin_version)"
+  if [[ -n "$ver" ]]; then
+    printf 'v%s' "$ver"
+  else
+    printf 'latest'
+  fi
+}
 
 build_command_string() {
   local cmd
@@ -239,8 +505,20 @@ CMD_STR="$(build_command_string)"
 if [[ "$DRY_RUN" -eq 1 ]]; then
   stack_bool="false"
   [[ "$STACK_WITH_DEFAULT" -eq 1 ]] && stack_bool="true"
-  if [[ "$SKIP_BUILD" -eq 0 ]]; then
-    echo "[dry-run] Would build: cargo build --release --manifest-path \"${PLUGIN_ROOT}/Cargo.toml\" --target-dir \"${PLUGIN_ROOT}/target\""
+  if [[ -n "$CUSTOM_BINARY" ]]; then
+    echo "[dry-run] Would use existing binary: ${BIN_PATH}"
+  elif [[ "$SKIP_BUILD" -eq 1 ]]; then
+    echo "[dry-run] Would skip download/build and use: ${BIN_PATH}"
+  elif [[ "$FROM_SOURCE" -eq 1 ]]; then
+    echo "[dry-run] Would build: cargo build --release --manifest-path \"${PLUGIN_ROOT}/Cargo.toml\" --target-dir \"${PLUGIN_ROOT}/target\" -> ${BIN_PATH}"
+  else
+    primary_tag="$(resolve_primary_tag)"
+    if target="$(detect_target)"; then
+      base_url="$(release_base_url "$primary_tag")"
+      echo "[dry-run] Would download: ${base_url}/agy-statusline-${target}.tar.gz -> ${BIN_PATH}"
+    else
+      echo "[dry-run] Unsupported platform $(uname -s)/$(uname -m) for prebuilt binary; would fall back to cargo build --release -> ${BIN_PATH}"
+    fi
   fi
   echo "[dry-run] Would update ${SETTINGS_FILE} with:"
   cat <<EOF
@@ -257,14 +535,44 @@ EOF
   exit 0
 fi
 
-if [[ "$SKIP_BUILD" -eq 0 ]]; then
-  if ! command -v cargo >/dev/null 2>&1; then
-    echo "Error: cargo not found on PATH. Install Rust (https://rustup.rs) and retry." >&2
+if [[ -n "$CUSTOM_BINARY" ]]; then
+  if [[ ! -f "$BIN_PATH" || ! -x "$BIN_PATH" ]]; then
+    echo "Error: specified binary does not exist or is not executable: ${BIN_PATH}" >&2
     exit 1
   fi
-  cargo build --release \
-    --manifest-path "${PLUGIN_ROOT}/Cargo.toml" \
-    --target-dir "${PLUGIN_ROOT}/target"
+elif [[ "$SKIP_BUILD" -eq 1 ]]; then
+  if [[ ! -x "$BIN_PATH" ]]; then
+    echo "Error: --skip-build specified but no executable binary found at ${BIN_PATH}" >&2
+    exit 1
+  fi
+elif [[ "$FROM_SOURCE" -eq 1 ]]; then
+  build_from_source
+else
+  primary_tag="$(resolve_primary_tag)"
+  downloaded=0
+  if download_prebuilt "$primary_tag"; then
+    downloaded=1
+  elif [[ -z "$REQUESTED_VERSION" && -z "${AGY_STATUSLINE_RELEASE_BASE_URL:-}" && "$primary_tag" != "latest" ]]; then
+    echo "Release ${primary_tag} unavailable; trying latest release..." >&2
+    if download_prebuilt "latest"; then
+      downloaded=1
+    fi
+  fi
+
+  if [[ "$downloaded" -eq 0 ]]; then
+    echo "Warning: failed to download prebuilt binary." >&2
+    if command -v cargo >/dev/null 2>&1 && [[ -f "${PLUGIN_ROOT}/Cargo.toml" ]]; then
+      echo "Falling back to building from source with cargo..." >&2
+      build_from_source
+    else
+      echo "Error: could not download prebuilt binary and cargo is not available for source build." >&2
+      echo "Options:" >&2
+      echo "  1. Download a release manually from https://github.com/${REPO}/releases" >&2
+      echo "  2. Pass an existing binary via: ./scripts/setup.sh --binary /path/to/agy-statusline" >&2
+      echo "  3. Install Rust (https://rustup.rs) and re-run setup." >&2
+      exit 1
+    fi
+  fi
 fi
 
 apply_settings "install" "$CMD_STR"
@@ -278,6 +586,6 @@ if [[ -x "$BIN_PATH" ]]; then
   [[ "$NO_BOX_FLAG" -eq 1 ]] && preview_args+=(--no-box)
   [[ -n "$BAR_WIDTH" ]] && preview_args+=(--bar-width "$BAR_WIDTH")
   echo "Preview:"
-  printf '%s\n' "{\"workspace\":{\"current_dir\":\"${PLUGIN_ROOT}\"},\"model\":{\"id\":\"Gemini 4 Neon (High)\",\"display_name\":\"Gemini 4 Neon\",\"effort\":\"high\"},\"context_window\":{\"used_percentage\":24.5,\"context_window_size\":1048576},\"cost\":{\"total_usd\":0.03},\"quota\":{\"gemini-5h\":{\"remaining_fraction\":0.85,\"reset_in_seconds\":12240},\"gemini-weekly\":{\"remaining_fraction\":0.42,\"reset_in_seconds\":475200}}}" \
+  printf '%s\n' "{\"workspace\":{\"current_dir\":\"${PLUGIN_ROOT}\"},\"model\":{\"id\":\"Gemini 4 Neon (High)\",\"display_name\":\"Gemini 4 Neon\",\"effort\":\"high\"},\"context_window\":{\"used_percentage\":24.5,\"context_window_size\":1048576},\"cost\":{\"total_usd\":0.03},\"mode\":\"auto\",\"quota\":{\"gemini-5h\":{\"remaining_fraction\":0.85,\"reset_in_seconds\":12240},\"gemini-weekly\":{\"remaining_fraction\":0.42,\"reset_in_seconds\":475200}}}" \
     | "$BIN_PATH" "${preview_args[@]}"
 fi
