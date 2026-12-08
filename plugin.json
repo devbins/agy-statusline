@@ -1,6 +1,6 @@
 {
   "name": "agy-statusline",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Zero-dependency Rust statusline for Google Antigravity CLI showing 5-hour and weekly quotas, reset countdowns, Git branch, model, and context usage.",
   "logo": "assets/logo.svg"
 }
