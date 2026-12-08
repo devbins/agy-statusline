@@ -1,6 +1,6 @@
 [package]
 name = "agy-statusline"
-version = "0.1.0"
+version = "0.1.2"
 edition = "2021"
 description = "Zero-dependency two-line statusline for Google Antigravity CLI (agy) showing 5-hour and weekly quotas"
 
