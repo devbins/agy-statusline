@@ -3,7 +3,10 @@ use std::path::Path;
 
 use crate::git::GitInfo;
 use crate::payload::StatusPayload;
-use crate::quota::{format_duration, resolve_reset_seconds, select_quotas, DisplayQuota};
+use crate::quota::{
+    countdown_ring_glyph, format_duration, resolve_reset_seconds, resolve_window_seconds,
+    select_quotas, DisplayQuota,
+};
 
 #[derive(Debug, Clone, Copy)]
 pub struct RenderConfig {
@@ -37,6 +40,7 @@ enum Tone {
     PctRed,      // #F87171
     PctRedB,     // bold #F87171
     ModeCyanB,   // bold #38BDF8
+    TimeRing,    // #38BDF8
 }
 
 pub fn render_statusline(
@@ -198,11 +202,15 @@ fn render_quota_item(
 
     let reset_part = resolve_reset_seconds(bucket, config.now_unix)
         .map(|s| {
-            format!(
-                "{}{}",
-                paint(" · ", Tone::Divider, config.color),
-                paint(&format_duration(s), Tone::Muted, config.color)
-            )
+            let divider = paint(" · ", Tone::Divider, config.color);
+            let dur_str = paint(&format_duration(s), Tone::Muted, config.color);
+            match resolve_window_seconds(bucket).and_then(|w| countdown_ring_glyph(s, w)) {
+                Some(glyph) => {
+                    let ring_str = paint(&glyph.to_string(), Tone::TimeRing, config.color);
+                    format!("{divider}{ring_str} {dur_str}")
+                }
+                None => format!("{divider}{dur_str}"),
+            }
         })
         .unwrap_or_default();
 
@@ -421,6 +429,7 @@ fn paint(text: &str, tone: Tone, color: bool) -> String {
         Tone::PctRed => "38;2;248;113;113",
         Tone::PctRedB => "1;38;2;248;113;113",
         Tone::ModeCyanB => "1;38;2;56;189;248",
+        Tone::TimeRing => "38;2;56;189;248",
     };
     format!("\x1b[{code}m{text}\x1b[0m")
 }
@@ -485,7 +494,7 @@ mod tests {
         assert!(lines.iter().all(|l| visible_width(l) == w0));
         assert!(lines[0].starts_with('╭') && lines[0].ends_with('╮'));
         assert!(lines[1].contains(".../demo/agy-statusline (main*)  │  Gemini 4 Neon · high  │  Ctx 25%  │  $0.03"));
-        assert!(lines[2].contains("5h ▮▮▮▮▮▮▮▮▯▯  85% · 3h24m  │  7d ▮▮▮▮▯▯▯▯▯▯  42% · 5d12h"));
+        assert!(lines[2].contains("5h ▮▮▮▮▮▮▮▮▯▯  85% · ◕ 3h24m  │  7d ▮▮▮▮▯▯▯▯▯▯  42% · ◕ 5d12h"));
         assert!(lines[3].starts_with('╰') && lines[3].ends_with('╯'));
     }
 
@@ -528,7 +537,7 @@ mod tests {
         );
         assert_eq!(
             lines[1],
-            "5h ▮▮▮▮▮▮▮▮▯▯  85% · 3h24m  │  7d ▮▮▮▮▯▯▯▯▯▯  42% · 5d12h"
+            "5h ▮▮▮▮▮▮▮▮▯▯  85% · ◕ 3h24m  │  7d ▮▮▮▮▯▯▯▯▯▯  42% · ◕ 5d12h"
         );
     }
 
@@ -576,7 +585,9 @@ mod tests {
         assert!(out.contains("\x1b[38;2;239;68;68m▮\x1b[0m"));
         assert!(out.contains("\x1b[38;2;51;65;85m▮▮▮▮▮▮▮▮▮\x1b[0m"));
         assert!(out.contains("\x1b[1;38;2;248;113;113m  15%\x1b[0m"));
-        assert!(out.contains("\x1b[38;2;71;85;105m · \x1b[0m\x1b[38;2;148;163;184m3h24m\x1b[0m"));
+        assert!(out.contains(
+            "\x1b[38;2;71;85;105m · \x1b[0m\x1b[38;2;56;189;248m◕\x1b[0m \x1b[38;2;148;163;184m3h24m\x1b[0m"
+        ));
         // Amber filled bar #F59E0B + bold pct #FBBF24
         assert!(out.contains("\x1b[38;2;245;158;11m▮▮▮\x1b[0m"));
         assert!(out.contains("\x1b[1;38;2;251;191;36m  35%\x1b[0m"));
@@ -598,7 +609,7 @@ mod tests {
         let lines: Vec<&str> = out.lines().collect();
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0], "agy-statusline │ Gemini 4 Neon · high │ Ctx 25%");
-        assert_eq!(lines[1], "5h ▮▮▮▮▮▯ 85% · 3h24m │ 7d ▮▮▯▯▯▯ 42% · 5d12h");
+        assert_eq!(lines[1], "5h ▮▮▮▮▮▯ 85% · ◕ 3h24m │ 7d ▮▮▯▯▯▯ 42% · ◕ 5d12h");
     }
 
     #[test]
@@ -720,5 +731,58 @@ mod tests {
         let out_omitted = render_statusline(&payload_omitted, None, &cfg);
         let line1_omitted = out_omitted.lines().next().unwrap();
         assert!(line1_omitted.ends_with("Ctx 25%"));
+    }
+
+    #[test]
+    fn renders_countdown_ring_progression_and_box_alignment() {
+        let cases = [
+            (5 * 3600, '●', "5h"),
+            (3 * 3600 + 24 * 60, '◕', "3h24m"),
+            (2 * 3600 + 30 * 60, '◑', "2h30m"),
+            (3600 + 30 * 60, '◔', "1h30m"),
+            (0, '○', "now"),
+        ];
+
+        for (secs, expected_glyph, expected_dur) in cases {
+            let mut p = sample_payload();
+            p.quotas[0].reset_in_seconds = Some(secs);
+            let cfg = RenderConfig {
+                color: false,
+                all_quotas: false,
+                show_cost: false,
+                no_box: false,
+                bar_width: None,
+                now_unix: 0,
+            };
+            let out = render_statusline(&p, None, &cfg);
+            let lines: Vec<&str> = out.lines().collect();
+            assert_eq!(lines.len(), 4);
+            let w0 = visible_width(lines[0]);
+            assert!(lines.iter().all(|l| visible_width(l) == w0));
+            assert!(lines[2].contains(&format!("· {expected_glyph} {expected_dur}")));
+        }
+    }
+
+    #[test]
+    fn omits_ring_when_window_duration_is_unknown() {
+        let mut p = sample_payload();
+        p.quotas = vec![QuotaBucket {
+            id: "custom-bucket".into(),
+            remaining_fraction: Some(0.5),
+            reset_in_seconds: Some(3600),
+            ..Default::default()
+        }];
+        let cfg = RenderConfig {
+            color: false,
+            all_quotas: true,
+            show_cost: false,
+            no_box: true,
+            bar_width: None,
+            now_unix: 0,
+        };
+        let out = render_statusline(&p, None, &cfg);
+        let line2 = out.lines().nth(1).unwrap();
+        assert_eq!(line2, "custom-bucket ▮▮▮▮▮▯▯▯▯▯  50% · 1h");
+        assert!(!['○', '◔', '◑', '◕', '●'].iter().any(|g| line2.contains(*g)));
     }
 }

@@ -207,6 +207,89 @@ pub fn resolve_reset_seconds(bucket: &QuotaBucket, now_unix: i64) -> Option<i64>
     Some((reset_unix - now_unix).max(0))
 }
 
+pub fn resolve_window_seconds(bucket: &QuotaBucket) -> Option<i64> {
+    match classify_bucket(bucket) {
+        BucketKind::Gemini5h | BucketKind::ThirdParty5h | BucketKind::Generic5h => Some(5 * 3600),
+        BucketKind::GeminiWeekly
+        | BucketKind::ArgonWeekly
+        | BucketKind::ThirdPartyWeekly
+        | BucketKind::GenericWeekly => Some(7 * 86400),
+        BucketKind::Unknown => bucket
+            .window
+            .as_deref()
+            .and_then(parse_window_seconds)
+            .or_else(|| parse_window_seconds(&bucket.id)),
+    }
+}
+
+fn parse_window_seconds(raw: &str) -> Option<i64> {
+    let lower = raw.to_ascii_lowercase();
+    let tokens: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .collect();
+
+    let unit_multiplier = |unit: &str| -> Option<i64> {
+        match unit {
+            "d" | "day" | "days" => Some(86400),
+            "h" | "hr" | "hrs" | "hour" | "hours" => Some(3600),
+            "m" | "min" | "mins" | "minute" | "minutes" => Some(60),
+            _ => None,
+        }
+    };
+
+    for (idx, token) in tokens.iter().enumerate() {
+        let digits_len = token.bytes().take_while(|b| b.is_ascii_digit()).count();
+        if digits_len > 0 && digits_len < token.len() {
+            if let Ok(n) = token[..digits_len].parse::<i64>() {
+                if n > 0 {
+                    if let Some(mult) = unit_multiplier(&token[digits_len..]) {
+                        return n.checked_mul(mult);
+                    }
+                }
+            }
+        } else if digits_len == token.len() {
+            if let (Ok(n), Some(&next)) = (token.parse::<i64>(), tokens.get(idx + 1)) {
+                if n > 0 {
+                    if let Some(mult) = unit_multiplier(next) {
+                        return n.checked_mul(mult);
+                    }
+                }
+            }
+        }
+    }
+
+    for token in &tokens {
+        match *token {
+            "monthly" | "month" => return Some(30 * 86400),
+            "daily" => return Some(86400),
+            "hourly" => return Some(3600),
+            _ => {}
+        }
+    }
+
+    None
+}
+
+pub fn countdown_ring_glyph(reset_secs: i64, window_secs: i64) -> Option<char> {
+    if window_secs <= 0 {
+        return None;
+    }
+    let remaining = (reset_secs.max(0) as f64 / window_secs as f64).clamp(0.0, 1.0);
+    let glyph = if remaining < 0.125 {
+        '○'
+    } else if remaining < 0.375 {
+        '◔'
+    } else if remaining < 0.625 {
+        '◑'
+    } else if remaining < 0.875 {
+        '◕'
+    } else {
+        '●'
+    };
+    Some(glyph)
+}
+
 pub fn format_duration(secs: i64) -> String {
     if secs <= 0 {
         return "now".to_string();
@@ -421,5 +504,56 @@ mod tests {
         assert_eq!(format_duration(3 * 3600 + 24 * 60), "3h24m");
         assert_eq!(format_duration(5 * 86400), "5d");
         assert_eq!(format_duration(5 * 86400 + 12 * 3600), "5d12h");
+    }
+
+    #[test]
+    fn resolves_window_seconds_for_known_and_custom_buckets() {
+        assert_eq!(resolve_window_seconds(&bucket("gemini-5h", 0.5)), Some(5 * 3600));
+        assert_eq!(resolve_window_seconds(&bucket("gemini-weekly", 0.5)), Some(7 * 86400));
+        assert_eq!(
+            resolve_window_seconds(&bucket("gemini-argon-wtu-weekly", 0.5)),
+            Some(7 * 86400)
+        );
+        assert_eq!(resolve_window_seconds(&bucket("3p-5h", 0.5)), Some(5 * 3600));
+        assert_eq!(resolve_window_seconds(&bucket("3p-weekly", 0.5)), Some(7 * 86400));
+
+        let custom_win_hours = QuotaBucket {
+            id: "custom-a".into(),
+            window: Some("24 hours".into()),
+            ..Default::default()
+        };
+        assert_eq!(resolve_window_seconds(&custom_win_hours), Some(24 * 3600));
+
+        let custom_win_days = QuotaBucket {
+            id: "custom-b".into(),
+            window: Some("30d".into()),
+            ..Default::default()
+        };
+        assert_eq!(resolve_window_seconds(&custom_win_days), Some(30 * 86400));
+
+        assert_eq!(resolve_window_seconds(&bucket("quota-12h", 0.5)), Some(12 * 3600));
+        assert_eq!(resolve_window_seconds(&bucket("daily-limit", 0.5)), Some(86400));
+        assert_eq!(resolve_window_seconds(&bucket("custom", 0.5)), None);
+    }
+
+    #[test]
+    fn maps_countdown_ring_glyphs_from_full_to_empty() {
+        let w = 1000;
+        assert_eq!(countdown_ring_glyph(1000, w), Some('●'));
+        assert_eq!(countdown_ring_glyph(875, w), Some('●'));
+        assert_eq!(countdown_ring_glyph(874, w), Some('◕'));
+        assert_eq!(countdown_ring_glyph(625, w), Some('◕'));
+        assert_eq!(countdown_ring_glyph(624, w), Some('◑'));
+        assert_eq!(countdown_ring_glyph(375, w), Some('◑'));
+        assert_eq!(countdown_ring_glyph(374, w), Some('◔'));
+        assert_eq!(countdown_ring_glyph(125, w), Some('◔'));
+        assert_eq!(countdown_ring_glyph(124, w), Some('○'));
+        assert_eq!(countdown_ring_glyph(0, w), Some('○'));
+
+        assert_eq!(countdown_ring_glyph(3 * 3600 + 24 * 60, 5 * 3600), Some('◕'));
+        assert_eq!(countdown_ring_glyph(5 * 86400 + 12 * 3600, 7 * 86400), Some('◕'));
+        assert_eq!(countdown_ring_glyph(2000, w), Some('●'));
+        assert_eq!(countdown_ring_glyph(100, 0), None);
+        assert_eq!(countdown_ring_glyph(100, -10), None);
     }
 }
